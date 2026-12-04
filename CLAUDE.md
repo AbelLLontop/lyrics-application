@@ -24,8 +24,8 @@ del usuario (mp3, lrc) nunca salen de su máquina.
 ## Fases
 
 1. Subir mp3 + lrc y reproducir ✓
-2. Sincronización: línea activa + autoscroll ← **actual**
-3. Editor tap-to-sync con exportación a `.lrc` (ruta `/editor`)
+2. Sincronización: línea activa + autoscroll ✓
+3. Editor tap-to-sync con exportación a `.lrc` (ruta `/editor`) ← **actual**
 4. Karaoke palabra por palabra con LRC mejorado (`<mm:ss.xx>` por palabra)
 5. Pulido visual
 
@@ -40,10 +40,11 @@ src/
   components/
     ui/                   # generado por shadcn: NO editar a mano (regenerar con `npx shadcn add`)
     player/               # reproductor y vista de letras
-    editor/               # (fase 3) editor tap-to-sync
+    editor/               # editor tap-to-sync (setup, lista de líneas, pantalla)
   hooks/                  # hooks de cliente reutilizables (useAudioPlayer…)
   lib/
     lrc/                  # parser/serializador LRC: TypeScript puro, sin React ni DOM
+    editor/               # reducer del editor tap-to-sync (puro, con tests)
     format-time.ts
     utils.ts              # `cn()` de shadcn
 ```
@@ -70,6 +71,9 @@ src/
   que haga falta compartir estado entre rutas.
 - **Estilos**: utilidades de Tailwind + tokens de shadcn (`bg-background`, `text-muted-foreground`…).
   Combinar clases con `cn()`. Nada de CSS suelto salvo en `globals.css`.
-- **Accesibilidad**: controles con `aria-label`, operables con teclado; Espacio = play/pausa.
+- **Atajos**: siempre con `useKeyboardShortcuts` (ignora campos de texto y sliders). Espacio = play/pausa;
+  en el editor, Enter = marcar, ⌫ = deshacer, ← → = ±3 s. Los botones que no deben quedarse con el foco
+  hacen `preventDefault` en `onMouseDown`.
+- **Accesibilidad**: controles con `aria-label` y operables con teclado.
 - Con `cacheComponents`, Next.js conserva el estado de rutas ocultas con `<Activity>`: al pasar a
   `/editor` (fase 3) pausa el audio del reproductor en el cleanup del efecto.

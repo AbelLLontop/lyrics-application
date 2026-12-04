@@ -12,10 +12,24 @@ interface FileDropzoneProps {
   onFiles: (files: File[]) => void;
   /** Versión reducida para cuando ya hay archivos cargados. */
   compact?: boolean;
+  /** Textos de la versión grande; por defecto, los del reproductor. */
+  title?: string;
+  description?: string;
+  /** Texto del chip del .lrc cuando aún no hay archivo. */
+  lrcPlaceholder?: string;
   className?: string;
 }
 
-export function FileDropzone({ audioName, lrcName, onFiles, compact, className }: FileDropzoneProps) {
+export function FileDropzone({
+  audioName,
+  lrcName,
+  onFiles,
+  compact,
+  title = "Arrastra aquí tu canción y su letra",
+  description = "Un archivo de audio (.mp3) y uno de letra sincronizada (.lrc). Nada sale de tu navegador.",
+  lrcPlaceholder = "Falta la letra",
+  className,
+}: FileDropzoneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
 
@@ -53,7 +67,7 @@ export function FileDropzone({ audioName, lrcName, onFiles, compact, className }
       <div className={cn("flex flex-wrap items-center gap-2", className)} {...dropHandlers}>
         {input}
         <FileChip icon={Music} label={audioName} placeholder="Sin audio" />
-        <FileChip icon={FileText} label={lrcName} placeholder="Sin letra" />
+        <FileChip icon={FileText} label={lrcName} placeholder={lrcPlaceholder} />
         <Button variant="outline" size="sm" onClick={() => inputRef.current?.click()}>
           <Upload />
           Cambiar archivos
@@ -74,15 +88,13 @@ export function FileDropzone({ audioName, lrcName, onFiles, compact, className }
       {input}
       <Upload className="size-10 text-muted-foreground" aria-hidden />
       <div className="space-y-1">
-        <p className="font-medium">Arrastra aquí tu canción y su letra</p>
-        <p className="text-sm text-muted-foreground">
-          Un archivo de audio (.mp3) y uno de letra sincronizada (.lrc). Nada sale de tu navegador.
-        </p>
+        <p className="font-medium">{title}</p>
+        <p className="text-sm text-muted-foreground">{description}</p>
       </div>
       <Button onClick={() => inputRef.current?.click()}>Elegir archivos</Button>
       <div className="flex flex-wrap justify-center gap-2">
         <FileChip icon={Music} label={audioName} placeholder="Falta el audio" />
-        <FileChip icon={FileText} label={lrcName} placeholder="Falta la letra" />
+        <FileChip icon={FileText} label={lrcName} placeholder={lrcPlaceholder} />
       </div>
     </div>
   );

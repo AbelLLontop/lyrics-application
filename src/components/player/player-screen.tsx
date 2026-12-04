@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { AlertCircle } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -9,6 +9,7 @@ import { AudioControls } from "@/components/player/audio-controls";
 import { FileDropzone } from "@/components/player/file-dropzone";
 import { LyricsView } from "@/components/player/lyrics-view";
 import { useAudioPlayer } from "@/hooks/use-audio-player";
+import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
 import { classifyFiles } from "@/lib/files";
 import { findActiveLineIndex } from "@/lib/lrc/active-line";
 import { LrcParseError, parseLrc } from "@/lib/lrc/parse";
@@ -46,18 +47,7 @@ export function PlayerScreen() {
     setLoadError(errors.length ? errors.join(" ") : null);
   }
 
-  // Espacio = play/pausa, salvo cuando el foco está en un control que ya usa la tecla.
-  useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.code !== "Space" || e.repeat) return;
-      const target = e.target;
-      if (target instanceof Element && target.closest("button, input, textarea, select, [role='slider'], [contenteditable='true']")) return;
-      e.preventDefault();
-      toggle();
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [toggle]);
+  useKeyboardShortcuts({ Space: toggle });
 
   const activeIndex = lyrics ? findActiveLineIndex(lyrics.doc.lines, currentTime) : -1;
   const hasFiles = audioFile !== null || lyrics !== null;
@@ -65,7 +55,7 @@ export function PlayerScreen() {
   const error = loadError ?? playbackError;
 
   return (
-    <main className="mx-auto flex h-dvh w-full max-w-3xl flex-col gap-6 px-4 pt-8">
+    <main className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-6 px-4 pt-6">
       <header className="space-y-1">
         <h1 className="text-3xl font-bold tracking-tight">{title ?? "Letras sincronizadas"}</h1>
         <p className="text-muted-foreground">

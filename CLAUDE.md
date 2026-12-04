@@ -27,7 +27,7 @@ del usuario (mp3, lrc) nunca salen de su máquina.
 2. Sincronización: línea activa + autoscroll ✓
 3. Editor tap-to-sync con exportación a `.lrc` (ruta `/editor`) ✓
 4. Karaoke palabra por palabra con LRC mejorado (`<mm:ss.xx>` por palabra) ✓
-5. Pulido visual ← **actual**
+5. Pulido visual ✓
 
 No adelantes trabajo de fases futuras salvo que se pida; sí deja los tipos y nombres preparados
 para no tener que renombrar después.
@@ -74,6 +74,9 @@ src/
   que haga falta compartir estado entre rutas.
 - **Estilos**: utilidades de Tailwind + tokens de shadcn (`bg-background`, `text-muted-foreground`…).
   Combinar clases con `cn()`. Nada de CSS suelto salvo en `globals.css`.
+- **Colores de la letra**: `LyricLine` usa las variables `--lyric-active`, `--lyric-past` y
+  `--lyric-future`, que define `LyricsView` (paleta normal o, con `background`, la paleta sobre el
+  color de la canción de `songBackground()`). Animaciones con `motion-reduce:` para quien las desactive.
 - **Atajos**: siempre con `useKeyboardShortcuts` (ignora campos de texto y sliders). Espacio = play/pausa;
   en el editor, Enter = marcar, ⌫ = deshacer, ← → = ±3 s. Los botones que no deben quedarse con el foco
   hacen `preventDefault` en `onMouseDown`.

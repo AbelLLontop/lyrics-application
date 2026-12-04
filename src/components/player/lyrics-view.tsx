@@ -21,6 +21,8 @@ interface LyricsViewProps {
   currentTime: number;
   /** Salta al inicio de una línea. Debe ser estable (useCallback) para que el `memo` de las líneas funcione. */
   onSeek: (seconds: number) => void;
+  /** Color de fondo (p. ej. `songBackground(...)`). Con él, la letra usa la paleta clara sobre color. */
+  background?: string;
   className?: string;
 }
 
@@ -28,7 +30,7 @@ interface LyricsViewProps {
  * Letra con la línea activa resaltada (palabra a palabra si el LRC es mejorado) y autoscroll.
  * Se re-renderiza a cada frame, pero cada `LyricLine` está memoizada y solo la activa cambia.
  */
-export function LyricsView({ lines, activeIndex, currentTime, onSeek, className }: LyricsViewProps) {
+export function LyricsView({ lines, activeIndex, currentTime, onSeek, background, className }: LyricsViewProps) {
   const containerRef = useRef<HTMLOListElement>(null);
   const lineRefs = useRef<Array<HTMLLIElement | null>>([]);
   const [isFollowing, setIsFollowing] = useState(true);
@@ -62,14 +64,28 @@ export function LyricsView({ lines, activeIndex, currentTime, onSeek, className 
   // Lleva la línea activa a la zona de lectura.
   useEffect(() => {
     const container = containerRef.current;
-    const line = lineRefs.current[Math.max(activeIndex, 0)];
-    if (!isFollowing || !container || !line) return;
+    if (!isFollowing || !container) return;
 
-    const top = Math.max(0, line.offsetTop - container.clientHeight * ACTIVE_LINE_ANCHOR + line.offsetHeight / 2);
-    // Saltos largos (seek, carga inicial) van directos; el avance normal de línea, suave.
-    const isJump = Math.abs(top - container.scrollTop) > container.clientHeight;
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    container.scrollTo({ top, behavior: isJump || reduceMotion ? "auto" : "smooth" });
+    const scrollToActive = (smoothIfNear: boolean) => {
+      const line = lineRefs.current[Math.max(activeIndex, 0)];
+      if (!line) return;
+      const top = Math.max(0, line.offsetTop - container.clientHeight * ACTIVE_LINE_ANCHOR + line.offsetHeight / 2);
+      // Saltos largos (seek, carga inicial) van directos; el avance normal de línea, suave.
+      const isJump = Math.abs(top - container.scrollTop) > container.clientHeight;
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      container.scrollTo({ top, behavior: smoothIfNear && !isJump && !reduceMotion ? "smooth" : "auto" });
+    };
+
+    scrollToActive(true);
+    // Si cambia el tamaño (girar el móvil, redimensionar), se recoloca sin animación.
+    // La primera notificación llega al empezar a observar: se ignora para no cortar la animación.
+    let isInitial = true;
+    const observer = new ResizeObserver(() => {
+      if (isInitial) isInitial = false;
+      else scrollToActive(false);
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
   }, [activeIndex, isFollowing]);
 
   const resumeFollowing = useCallback(() => {
@@ -86,11 +102,21 @@ export function LyricsView({ lines, activeIndex, currentTime, onSeek, className 
   );
 
   return (
-    <div className={cn("relative min-h-0", className)}>
+    <div
+      data-tinted={background ? "" : undefined}
+      style={{ backgroundColor: background }}
+      className={cn(
+        "relative min-h-0 transition-colors duration-700",
+        // Paleta por defecto (sobre el fondo de la app) y paleta sobre color, estilo Spotify.
+        "[--lyric-active:var(--foreground)] [--lyric-past:color-mix(in_oklch,var(--foreground)_45%,transparent)] [--lyric-future:color-mix(in_oklch,var(--foreground)_25%,transparent)]",
+        "data-tinted:[--lyric-active:#fff] data-tinted:[--lyric-past:rgb(255_255_255/0.7)] data-tinted:[--lyric-future:rgb(0_0_0/0.55)]",
+        className,
+      )}
+    >
       <ol
         ref={containerRef}
         aria-label="Letra"
-        className="relative h-full space-y-2 overflow-x-hidden overflow-y-auto px-6 pt-[12dvh] pb-[50dvh] [scrollbar-width:thin]"
+        className="relative h-full space-y-2 overflow-x-hidden overflow-y-auto px-6 pt-[12dvh] pb-[50dvh] [mask-image:linear-gradient(to_bottom,transparent,#000_8%,#000_85%,transparent)] [scrollbar-width:none]"
       >
         {lines.map((line, index) => {
           const status = index === activeIndex ? "active" : index < activeIndex ? "past" : "future";

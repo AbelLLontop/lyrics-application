@@ -249,7 +249,7 @@ export function EditorScreen() {
                 <Undo2 />
               </Button>
             </div>
-            <AudioControls {...playback} />
+            <AudioControls {...playback} skipSeconds={SEEK_STEP} />
             <p className="text-center text-xs text-muted-foreground">
               Espacio: play/pausa · Enter: marcar · ⌫: deshacer · ← →: ±{SEEK_STEP} s · Clic en una línea para
               marcar desde ahí

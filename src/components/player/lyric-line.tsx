@@ -21,6 +21,7 @@ interface LyricLineProps {
   onSelect: (time: number) => void;
 }
 
+/** Colores: variables CSS `--lyric-active`, `--lyric-past` y `--lyric-future` (las define `LyricsView`). */
 export const LyricLine = memo(function LyricLine({ line, status, time, nextLineTime, onSelect }: LyricLineProps) {
   const spans = useMemo(() => getWordSpans(line, nextLineTime), [line, nextLineTime]);
   const isKaraoke = status === "active" && spans.length > 0;
@@ -33,11 +34,12 @@ export const LyricLine = memo(function LyricLine({ line, status, time, nextLineT
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => onSelect(line.time)}
       className={cn(
-        "w-full origin-left rounded-md py-1 text-left text-2xl leading-snug font-bold transition-all duration-300 sm:text-3xl",
-        "hover:text-foreground/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-        status === "active" && "scale-[1.03] text-foreground",
-        status === "past" && "text-foreground/40",
-        status === "future" && "text-foreground/25",
+        "w-full origin-left rounded-md py-1 text-left text-2xl leading-snug font-bold tracking-tight sm:text-3xl",
+        "transition-[color,scale] duration-300 motion-reduce:transition-none",
+        "hover:text-(--lyric-active) focus-visible:ring-2 focus-visible:ring-(--lyric-active) focus-visible:outline-none",
+        status === "active" && "scale-[1.03] text-(--lyric-active) motion-reduce:scale-100",
+        status === "past" && "text-(--lyric-past)",
+        status === "future" && "text-(--lyric-future)",
       )}
     >
       {!line.text ? (
@@ -64,7 +66,7 @@ function KaraokeWord({ text, progress }: { text: string; progress: number }) {
       aria-hidden
       className="bg-clip-text text-transparent"
       style={{
-        backgroundImage: `linear-gradient(90deg, var(--foreground) ${pct}, color-mix(in oklch, var(--foreground) 35%, transparent) ${pct})`,
+        backgroundImage: `linear-gradient(90deg, var(--lyric-active) ${pct}, var(--lyric-future) ${pct})`,
       }}
     >
       {text}

@@ -10,6 +10,7 @@ import { FileDropzone } from "@/components/player/file-dropzone";
 import { LyricsView } from "@/components/player/lyrics-view";
 import { useAudioPlayer } from "@/hooks/use-audio-player";
 import { classifyFiles } from "@/lib/files";
+import { findActiveLineIndex } from "@/lib/lrc/active-line";
 import { LrcParseError, parseLrc } from "@/lib/lrc/parse";
 import type { LrcDocument } from "@/lib/lrc/types";
 
@@ -23,7 +24,7 @@ export function PlayerScreen() {
   const [lyrics, setLyrics] = useState<LoadedLyrics | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const { audioRef, error: playbackError, ...playback } = useAudioPlayer(audioFile);
-  const { toggle } = playback;
+  const { toggle, seek, currentTime } = playback;
 
   async function handleFiles(files: File[]) {
     const { audio, lrc, ignored } = classifyFiles(files);
@@ -58,12 +59,13 @@ export function PlayerScreen() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [toggle]);
 
+  const activeIndex = lyrics ? findActiveLineIndex(lyrics.doc.lines, currentTime) : -1;
   const hasFiles = audioFile !== null || lyrics !== null;
   const { title, artist } = lyrics?.doc.metadata ?? {};
   const error = loadError ?? playbackError;
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-6 px-4 py-8">
+    <main className="mx-auto flex h-dvh w-full max-w-3xl flex-col gap-6 px-4 pt-8">
       <header className="space-y-1">
         <h1 className="text-3xl font-bold tracking-tight">{title ?? "Letras sincronizadas"}</h1>
         <p className="text-muted-foreground">
@@ -86,17 +88,22 @@ export function PlayerScreen() {
         <>
           <FileDropzone compact audioName={audioFile?.name} lrcName={lyrics?.fileName} onFiles={handleFiles} />
 
-          <Card className="min-h-0 flex-1">
-            <CardContent className="h-full">
+          <Card className="min-h-0 flex-1 py-0">
+            <CardContent className="min-h-0 flex-1 px-0">
               {lyrics ? (
-                <LyricsView lines={lyrics.doc.lines} className="max-h-[55dvh] pr-2" />
+                <LyricsView
+                  lines={lyrics.doc.lines}
+                  activeIndex={activeIndex}
+                  onSeek={seek}
+                  className="h-full"
+                />
               ) : (
                 <p className="py-12 text-center text-muted-foreground">Añade un archivo .lrc para ver la letra.</p>
               )}
             </CardContent>
           </Card>
 
-          <div className="sticky bottom-0 -mx-4 border-t bg-background/95 px-4 py-4 backdrop-blur">
+          <div className="-mx-4 border-t px-4 py-4">
             <AudioControls {...playback} />
             {!audioFile && (
               <p className="mt-2 text-center text-xs text-muted-foreground">Añade un archivo de audio para reproducir.</p>

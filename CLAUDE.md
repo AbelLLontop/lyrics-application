@@ -23,8 +23,8 @@ del usuario (mp3, lrc) nunca salen de su máquina.
 
 ## Fases
 
-1. Subir mp3 + lrc y reproducir ← **actual**
-2. Sincronización: línea activa + autoscroll
+1. Subir mp3 + lrc y reproducir ✓
+2. Sincronización: línea activa + autoscroll ← **actual**
 3. Editor tap-to-sync con exportación a `.lrc` (ruta `/editor`)
 4. Karaoke palabra por palabra con LRC mejorado (`<mm:ss.xx>` por palabra)
 5. Pulido visual

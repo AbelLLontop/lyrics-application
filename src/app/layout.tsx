@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import { AppNav } from "@/components/app-nav";
+import { SongProvider } from "@/components/song/song-provider";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -15,15 +15,14 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Letras sincronizadas",
-  description: "Reproduce y crea letras sincronizadas en formato LRC, estilo karaoke.",
+  description: "Sincroniza la letra de tu canción y descárgala en LRC, SRT, VTT o JSON.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="es" className={`${geistSans.variable} ${geistMono.variable} dark h-full antialiased`}>
       <body className="flex h-dvh flex-col">
-        <AppNav />
-        {children}
+        <SongProvider>{children}</SongProvider>
       </body>
     </html>
   );

@@ -12,18 +12,58 @@ import {
   type SyncEditorState,
 } from "./sync-editor";
 
-const loaded = (texts: string[], granularity: "line" | "word" = "line"): SyncEditorState =>
-  run(
-    initialSyncEditorState,
-    { type: "load", lines: texts.map((text) => ({ text })) },
-    { type: "setGranularity", granularity },
-  );
-
 const run = (state: SyncEditorState, ...actions: SyncEditorAction[]) => actions.reduce(syncEditorReducer, state);
 const taps = (...times: number[]): SyncEditorAction[] => times.map((time) => ({ type: "tap", time }));
+const toWord: SyncEditorAction = { type: "setGranularity", granularity: "word" };
+const toLine: SyncEditorAction = { type: "setGranularity", granularity: "line" };
+const loaded = (texts: string[], ...actions: SyncEditorAction[]) =>
+  run(initialSyncEditorState, { type: "load", lines: texts.map((text) => ({ text })) }, ...actions);
+const lineTimes = (s: SyncEditorState) => s.lines.map((l) => l.time);
+const wordTimes = (s: SyncEditorState, i: number) => s.lines[i].words.map((w) => w.time);
+
+describe("de línea a palabra (afinado)", () => {
+  it("cambiar a modo palabra conserva las líneas y sigue en la segunda palabra", () => {
+    const s = loaded(["Hola mundo", "Adiós amigo"], ...taps(1, 3), toWord);
+    expect(lineTimes(s)).toEqual([1, 3]);
+    expect(wordTimes(s, 0)).toEqual([1, null]);
+    expect(s.cursor).toEqual({ line: 0, word: 1 });
+  });
+
+  it("al terminar una línea salta a la siguiente palabra sin marcar, no a la primera", () => {
+    const s = loaded(["Hola mundo", "Adiós amigo"], ...taps(1, 3), toWord, ...taps(1.5));
+    expect(wordTimes(s, 0)).toEqual([1, 1.5]);
+    expect(s.cursor).toEqual({ line: 1, word: 1 });
+  });
+
+  it("salta pausas y líneas de una sola palabra ya marcadas", () => {
+    const s = loaded(["a b", "", "solo", "c d"], ...taps(1, 2, 3, 4), toWord, ...taps(1.5));
+    expect(s.cursor).toEqual({ line: 3, word: 1 });
+  });
+
+  it("si una línea no estaba marcada, empieza por su primera palabra", () => {
+    const s = loaded(["a b", "c d"], ...taps(1), toWord, ...taps(1.5));
+    expect(s.cursor).toEqual({ line: 1, word: 0 });
+    const done = run(s, ...taps(3, 3.5));
+    expect(lineTimes(done)).toEqual([1, 3]);
+    expect(wordTimes(done, 1)).toEqual([3, 3.5]);
+    expect(done.cursor).toEqual({ line: 2, word: 0 });
+  });
+
+  it("volver a modo línea sigue desde la primera línea sin marcar", () => {
+    const s = loaded(["a", "b", "c"], ...taps(1), toWord, toLine);
+    expect(s.cursor).toEqual({ line: 1, word: 0 });
+  });
+
+  it("re-marcar una línea desplaza también sus palabras", () => {
+    let s = loaded(["a b"], toWord, ...taps(1, 2));
+    s = run(s, toLine, { type: "setCursor", line: 0 }, ...taps(5));
+    expect(lineTimes(s)).toEqual([5]);
+    expect(wordTimes(s, 0)).toEqual([5, 6]);
+  });
+});
 
 describe("modo línea", () => {
-  it("load crea líneas sin tiempo, con palabras, y cursor al inicio", () => {
+  it("load crea líneas con palabras y cursor al inicio", () => {
     const s = loaded(["Hola mundo", ""]);
     expect(s.lines.map((l) => [l.text, l.time, l.words.map((w) => w.text)])).toEqual([
       ["Hola mundo", null, ["Hola ", "mundo"]],
@@ -32,93 +72,67 @@ describe("modo línea", () => {
     expect(s.cursor).toEqual({ line: 0, word: 0 });
   });
 
-  it("load conserva tiempos y palabras existentes, con ids nuevos", () => {
-    const s1 = loaded(["a"]);
-    const s2 = run(s1, { type: "load", lines: [{ text: "x y", time: 2, words: [{ text: "x y", time: 2 }] }] });
-    expect(s2.lines[0]).toMatchObject({ text: "x y", time: 2, words: [{ text: "x y", time: 2 }] });
-    expect(s2.lines[0].id).not.toBe(s1.lines[0].id);
+  it("load con tiempos marca la primera palabra y deja el cursor en lo primero sin marcar", () => {
+    const s = run(initialSyncEditorState, { type: "load", lines: [{ text: "a b", time: 2 }, { text: "c" }] });
+    expect(wordTimes(s, 0)).toEqual([2, null]);
+    expect(s.cursor).toEqual({ line: 1, word: 0 });
   });
 
   it("tap marca la línea del cursor y avanza; no hace nada al final", () => {
-    const s = run(loaded(["a", "b"]), ...taps(1.2, 3.4));
-    expect(s.lines.map((l) => l.time)).toEqual([1.2, 3.4]);
+    const s = loaded(["a", "b"], ...taps(1.2, 3.4));
+    expect(lineTimes(s)).toEqual([1.2, 3.4]);
     expect(s.cursor.line).toBe(2);
     expect(syncEditorReducer(s, { type: "tap", time: 9 })).toBe(s);
   });
 
-  it("re-marcar una línea desplaza sus palabras ya marcadas", () => {
-    let s = run(loaded(["a b"], "word"), ...taps(1, 2));
-    s = run(s, { type: "setGranularity", granularity: "line" }, { type: "setCursor", line: 0 }, ...taps(5));
-    expect(s.lines[0].time).toBe(5);
-    expect(s.lines[0].words.map((w) => w.time)).toEqual([5, 6]);
-  });
-
-  it("undo borra el último tap y retrocede", () => {
-    const s = run(loaded(["a", "b"]), ...taps(1), { type: "undo" });
-    expect(s.cursor.line).toBe(0);
-    expect(s.lines[0].time).toBeNull();
-    expect(syncEditorReducer(s, { type: "undo" })).toBe(s);
-  });
-
-  it("setCursor se limita al rango", () => {
+  it("setCursor se limita al rango; en modo línea ignora la palabra", () => {
     const s = loaded(["a b", "c"]);
     expect(run(s, { type: "setCursor", line: 99 }).cursor).toEqual({ line: 2, word: 0 });
-    expect(run(s, { type: "setCursor", line: -3 }).cursor).toEqual({ line: 0, word: 0 });
-    expect(run(s, { type: "setCursor", line: 0, word: 9 }).cursor).toEqual({ line: 0, word: 1 });
+    expect(run(s, { type: "setCursor", line: 0, word: 1 }).cursor).toEqual({ line: 0, word: 0 });
+    expect(run(s, toWord, { type: "setCursor", line: 0, word: 9 }).cursor).toEqual({ line: 0, word: 1 });
   });
 
-  it("nudge desplaza línea y palabras sin bajar de 0, e ignora líneas sin marcar", () => {
-    let s = run(loaded(["a b", "c"], "word"), ...taps(0.05, 0.5));
+  it("nudge desplaza línea y palabras sin bajar de 0", () => {
+    let s = loaded(["a b", "c"], toWord, ...taps(0.05, 0.5));
     s = run(s, { type: "nudge", index: 0, delta: 0.1 });
-    expect(s.lines[0].time).toBeCloseTo(0.15);
-    expect(s.lines[0].words[1].time).toBeCloseTo(0.6);
+    expect(wordTimes(s, 0)).toEqual([0.15, 0.6]);
     s = run(s, { type: "nudge", index: 0, delta: -1 });
-    expect(s.lines[0].time).toBe(0);
+    expect(wordTimes(s, 0)).toEqual([0, 0]);
     expect(syncEditorReducer(s, { type: "nudge", index: 1, delta: 0.1 })).toBe(s);
-  });
-
-  it("clearAll borra todos los tiempos, también los de palabras", () => {
-    const s = run(loaded(["a b"], "word"), ...taps(1, 2), { type: "clearAll" });
-    expect(s.lines[0].time).toBeNull();
-    expect(s.lines[0].words.every((w) => w.time === null)).toBe(true);
-    expect(s.cursor).toEqual({ line: 0, word: 0 });
   });
 });
 
-describe("modo palabra", () => {
-  it("cada tap marca una palabra; la primera fija también la línea", () => {
-    const s = run(loaded(["Hola mundo", "Adiós"], "word"), ...taps(1, 1.5));
-    expect(s.lines[0].time).toBe(1);
-    expect(s.lines[0].words.map((w) => w.time)).toEqual([1, 1.5]);
-    expect(s.cursor).toEqual({ line: 1, word: 0 });
-  });
-
-  it("las pausas (líneas vacías) se marcan con un solo tap", () => {
-    const s = run(loaded(["a", "", "b"], "word"), ...taps(1, 2));
-    expect(s.lines[1].time).toBe(2);
-    expect(s.cursor).toEqual({ line: 2, word: 0 });
-  });
-
-  it("undo retrocede palabra a palabra, cruzando líneas y pausas", () => {
-    let s = run(loaded(["a b", "", "c"], "word"), ...taps(1, 2, 3, 4));
+describe("deshacer", () => {
+  it("deshace taps en orden, también cruzando líneas y cambios de modo", () => {
+    let s = loaded(["a b", "c d"], ...taps(1, 3), toWord, ...taps(1.5));
     s = run(s, { type: "undo" });
-    expect(s.cursor).toEqual({ line: 2, word: 0 });
-    expect(s.lines[2].time).toBeNull();
-    s = run(s, { type: "undo" });
-    expect(s.cursor).toEqual({ line: 1, word: 0 });
-    expect(s.lines[1].time).toBeNull();
-    s = run(s, { type: "undo" });
+    expect(wordTimes(s, 0)).toEqual([1, null]);
     expect(s.cursor).toEqual({ line: 0, word: 1 });
-    expect(s.lines[0].words.map((w) => w.time)).toEqual([1, null]);
-    expect(s.lines[0].time).toBe(1);
     s = run(s, { type: "undo" });
-    expect(s.lines[0].time).toBeNull();
-    expect(syncEditorReducer(s, { type: "undo" })).toBe(s);
+    expect(lineTimes(s)).toEqual([1, null]);
+    expect(s.cursor).toEqual({ line: 1, word: 0 });
   });
 
-  it("cambiar de modo lleva el cursor al inicio de la línea", () => {
-    const s = run(loaded(["a b c"], "word"), ...taps(1, 2), { type: "setGranularity", granularity: "line" });
-    expect(s.cursor).toEqual({ line: 0, word: 0 });
+  it("deshace ajustes y borrados", () => {
+    let s = loaded(["a"], ...taps(1), { type: "nudge", index: 0, delta: 0.1 }, { type: "clearTime", index: 0 });
+    expect(lineTimes(s)).toEqual([null]);
+    s = run(s, { type: "undo" });
+    expect(lineTimes(s)).toEqual([1.1]);
+    s = run(s, { type: "undo" });
+    expect(lineTimes(s)).toEqual([1]);
+  });
+
+  it("sin historial no hace nada; cargar letra vacía el historial", () => {
+    const s = loaded(["a"]);
+    expect(syncEditorReducer(s, { type: "undo" })).toBe(s);
+    const reloaded = run(loaded(["a"], ...taps(1)), { type: "load", lines: [{ text: "b" }] });
+    expect(reloaded.history).toEqual([]);
+  });
+
+  it("clearAll borra todo y se puede deshacer", () => {
+    const s = loaded(["a b"], toWord, ...taps(1, 2), { type: "clearAll" });
+    expect(wordTimes(s, 0)).toEqual([null, null]);
+    expect(wordTimes(run(s, { type: "undo" }), 0)).toEqual([1, 2]);
   });
 });
 
@@ -134,47 +148,34 @@ describe("splitWords / linesFromText", () => {
 });
 
 describe("toLrcDocument", () => {
-  it("omite líneas sin tiempo y ordena", () => {
-    const s = run(loaded(["a", "b", "c"]), ...taps(5), { type: "setCursor", line: 2 }, ...taps(2));
-    const doc = toLrcDocument(s, { title: "T" });
+  it("omite líneas sin tiempo, ordena y no añade palabras a las líneas marcadas solo por línea", () => {
+    const s = loaded(["a b", "b", "c"], ...taps(5), { type: "setCursor", line: 2 }, ...taps(2));
+    const doc = toLrcDocument(s.lines, { title: "T" });
     expect(doc.lines.map((l) => [l.time, l.text])).toEqual([
       [2, "c"],
-      [5, "a"],
+      [5, "a b"],
     ]);
     expect(doc.lines.every((l) => l.words === undefined)).toBe(true);
-    expect(doc.metadata.title).toBe("T");
+    expect(serializeLrc(doc)).toBe("[ti:T]\n\n[00:02.00]c\n[00:05.00]a b\n");
   });
 
   it("exporta palabras y une las no marcadas a la anterior", () => {
-    const s = run(
-      loaded(["uno dos tres"], "word"),
-      ...taps(1),
-      { type: "setCursor", line: 0, word: 2 },
-      ...taps(3),
-    );
-    const [line] = toLrcDocument(s, {}).lines;
-    expect(line.words).toEqual([
+    const s = loaded(["uno dos tres"], ...taps(1), toWord, { type: "setCursor", line: 0, word: 2 }, ...taps(3));
+    expect(toLrcDocument(s.lines, {}).lines[0].words).toEqual([
       { text: "uno dos ", time: 1 },
       { text: "tres", time: 3 },
     ]);
   });
 
-  it("si solo hay palabras marcadas a partir de la segunda, la línea toma ese tiempo", () => {
-    const s = run(loaded(["uno dos"], "word"), { type: "setCursor", line: 0, word: 1 }, ...taps(2));
-    const [line] = toLrcDocument(s, {}).lines;
-    expect(line.time).toBe(2);
-    expect(line.words).toEqual([{ text: "uno dos", time: 2 }]);
-  });
-
   it("ida y vuelta: exportar, parsear y volver a cargar conserva las palabras", () => {
-    const s = run(loaded(["Hola mundo"], "word"), ...taps(1, 1.5));
-    const doc = parseLrc(serializeLrc(toLrcDocument(s, {})));
+    const s = loaded(["Hola mundo"], toWord, ...taps(1, 1.5));
+    const doc = parseLrc(serializeLrc(toLrcDocument(s.lines, {})));
     expect(doc.lines[0].words).toEqual([
       { text: "Hola ", time: 1 },
       { text: "mundo", time: 1.5 },
     ]);
     const reloaded = run(initialSyncEditorState, { type: "load", lines: doc.lines });
-    expect(reloaded.lines[0].words.map((w) => w.time)).toEqual([1, 1.5]);
+    expect(wordTimes(reloaded, 0)).toEqual([1, 1.5]);
   });
 });
 

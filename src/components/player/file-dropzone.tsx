@@ -17,6 +17,8 @@ interface FileDropzoneProps {
   description?: string;
   /** Texto del chip del .lrc cuando aún no hay archivo. */
   lrcPlaceholder?: string;
+  /** En la versión compacta, muestra los chips con los archivos cargados. */
+  showChips?: boolean;
   className?: string;
 }
 
@@ -28,6 +30,7 @@ export function FileDropzone({
   title = "Arrastra aquí tu canción y su letra",
   description = "Un archivo de audio (.mp3) y uno de letra sincronizada (.lrc). Nada sale de tu navegador.",
   lrcPlaceholder = "Falta la letra",
+  showChips = true,
   className,
 }: FileDropzoneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -66,11 +69,11 @@ export function FileDropzone({
     return (
       <div className={cn("flex flex-wrap items-center gap-2", className)} {...dropHandlers}>
         {input}
-        <FileChip icon={Music} label={audioName} placeholder="Sin audio" />
-        <FileChip icon={FileText} label={lrcName} placeholder={lrcPlaceholder} />
+        {showChips && <FileChip icon={Music} label={audioName} placeholder="Sin audio" />}
+        {showChips && <FileChip icon={FileText} label={lrcName} placeholder={lrcPlaceholder} />}
         <Button variant="outline" size="sm" onClick={() => inputRef.current?.click()}>
           <Upload />
-          Cambiar archivos
+          {showChips ? "Cambiar archivos" : "Cambiar"}
         </Button>
       </div>
     );

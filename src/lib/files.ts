@@ -23,3 +23,24 @@ export function classifyFiles(files: Iterable<File>): { audio?: File; lrc?: File
   }
   return result;
 }
+
+/**
+ * Título y artista a partir del nombre del archivo: "Artista - Título.mp3".
+ * Quita prefijos de pista ("01 ", "01. ") y etiquetas habituales ("(Official Video)", "[Lyrics]").
+ */
+export function guessMetadataFromFileName(fileName: string): { title?: string; artist?: string } {
+  const base = fileName
+    .replace(/\.[^.]+$/, "")
+    .replace(/[_]+/g, " ")
+    .replace(/\s*[([][^)\]]*(official|video|audio|lyrics?|letra|hd|4k)[^)\]]*[)\]]/gi, "")
+    .replace(/^\s*\d{1,3}[\s.\-)]+/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!base) return {};
+
+  const parts = base.split(/\s+[-–—]\s+/);
+  if (parts.length >= 2) {
+    return { artist: parts[0].trim(), title: parts.slice(1).join(" - ").trim() };
+  }
+  return { title: base };
+}

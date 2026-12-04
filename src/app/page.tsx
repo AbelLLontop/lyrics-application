@@ -1,5 +1,5 @@
-import { PlayerScreen } from "@/components/player/player-screen";
+import { SongWorkspace } from "@/components/workspace/song-workspace";
 
 export default function Home() {
-  return <PlayerScreen />;
+  return <SongWorkspace />;
 }

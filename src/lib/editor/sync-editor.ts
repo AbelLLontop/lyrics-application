@@ -6,7 +6,10 @@ export interface EditorWord {
   time: number | null;
 }
 
-/** Línea en edición: `time` es null hasta que se marca. */
+/**
+ * Línea en edición. Invariante: si la línea tiene palabras, `words[0].time === time`
+ * (marcar la línea marca su primera palabra, y viceversa).
+ */
 export interface EditorLine {
   id: string;
   text: string;
@@ -15,19 +18,29 @@ export interface EditorLine {
   words: EditorWord[];
 }
 
-/** Marcar línea a línea, o palabra a palabra (LRC mejorado). */
+/**
+ * "line": cada tap marca una línea. "word": afinado opcional; cada tap marca la siguiente palabra
+ * sin marcar, respetando lo ya marcado por línea.
+ */
 export type SyncGranularity = "line" | "word";
 
-/** Posición del próximo "tap". `line === lines.length` = todo marcado. `word` solo cuenta en modo palabra. */
+/** Posición del próximo "tap". `line === lines.length` = no queda nada por marcar. */
 export interface EditorCursor {
   line: number;
   word: number;
+}
+
+interface Snapshot {
+  lines: EditorLine[];
+  cursor: EditorCursor;
 }
 
 export interface SyncEditorState {
   lines: EditorLine[];
   cursor: EditorCursor;
   granularity: SyncGranularity;
+  /** Estados anteriores para "deshacer" (taps, ajustes y borrados). */
+  history: Snapshot[];
   nextId: number;
 }
 
@@ -44,10 +57,13 @@ export type SyncEditorAction =
   | { type: "clearTime"; index: number }
   | { type: "clearAll" };
 
+const MAX_HISTORY = 200;
+
 export const initialSyncEditorState: SyncEditorState = {
   lines: [],
   cursor: { line: 0, word: 0 },
   granularity: "line",
+  history: [],
   nextId: 0,
 };
 
@@ -58,109 +74,139 @@ export function splitWords(text: string): EditorWord[] {
 
 const round = (t: number) => Math.round(t * 1000) / 1000;
 
-function setLine(lines: EditorLine[], index: number, patch: Partial<EditorLine>): EditorLine[] {
+function replaceLine(lines: EditorLine[], index: number, line: EditorLine): EditorLine[] {
   const next = lines.slice();
-  next[index] = { ...next[index], ...patch };
+  next[index] = line;
   return next;
 }
 
-function setWordTime(line: EditorLine, word: number, time: number | null): EditorWord[] {
-  return line.words.map((w, i) => (i === word ? { ...w, time } : w));
+/** Fija el tiempo de la línea y de su primera palabra. */
+function withLineTime(line: EditorLine, time: number | null): EditorLine {
+  const words = line.words.length ? line.words.map((w, i) => (i === 0 ? { ...w, time } : w)) : line.words;
+  return { ...line, time, words };
 }
 
 /** Desplaza la línea y todas sus palabras marcadas: conserva el ritmo interno de la línea. */
-function shiftLine(line: EditorLine, delta: number): Partial<EditorLine> {
-  return {
-    time: line.time === null ? null : Math.max(0, round(line.time + delta)),
-    words: line.words.map((w) => (w.time === null ? w : { ...w, time: Math.max(0, round(w.time + delta)) })),
-  };
+function shiftLine(line: EditorLine, delta: number): EditorLine {
+  const shift = (t: number | null) => (t === null ? null : Math.max(0, round(t + delta)));
+  return { ...line, time: shift(line.time), words: line.words.map((w) => ({ ...w, time: shift(w.time) })) };
 }
 
-const lastWordIndex = (line: EditorLine | undefined) => Math.max(0, (line?.words.length ?? 1) - 1);
+function clearLine(line: EditorLine): EditorLine {
+  return { ...line, time: null, words: line.words.map((w) => ({ ...w, time: null })) };
+}
+
+/** Primera posición sin marcar de una línea, o -1 si está completa. */
+function firstUnmarked(line: EditorLine): number {
+  if (line.words.length === 0) return line.time === null ? 0 : -1;
+  return line.words.findIndex((w) => w.time === null);
+}
+
+/**
+ * Siguiente posición a marcar desde la línea `from`.
+ * En modo línea, la primera línea sin marcar; en modo palabra, la primera palabra sin marcar
+ * (las líneas ya completas se saltan: no se repite lo que ya está hecho).
+ */
+export function nextCursor(lines: readonly EditorLine[], from: number, granularity: SyncGranularity): EditorCursor {
+  for (let i = Math.max(0, from); i < lines.length; i++) {
+    if (granularity === "line") {
+      if (lines[i].time === null) return { line: i, word: 0 };
+    } else {
+      const word = firstUnmarked(lines[i]);
+      if (word !== -1) return { line: i, word };
+    }
+  }
+  return { line: lines.length, word: 0 };
+}
+
+/** Aplica un cambio guardando el estado anterior para poder deshacerlo. */
+function commit(state: SyncEditorState, lines: EditorLine[], cursor: EditorCursor): SyncEditorState {
+  const history = [...state.history, { lines: state.lines, cursor: state.cursor }].slice(-MAX_HISTORY);
+  return { ...state, lines, cursor, history };
+}
 
 export function syncEditorReducer(state: SyncEditorState, action: SyncEditorAction): SyncEditorState {
   const { lines, cursor } = state;
 
   switch (action.type) {
     case "load": {
-      const loaded = action.lines.map((line, i) => ({
-        id: `e${state.nextId + i}`,
-        text: line.text,
-        time: line.time ?? null,
-        words: line.words ? line.words.map((w) => ({ text: w.text, time: w.time })) : splitWords(line.text),
-      }));
-      return { ...state, lines: loaded, cursor: { line: 0, word: 0 }, nextId: state.nextId + loaded.length };
+      const loaded = action.lines.map((line, i): EditorLine => {
+        const time = line.time ?? null;
+        const base = { id: `e${state.nextId + i}`, text: line.text, time };
+        if (line.words) return { ...base, words: line.words.map((w) => ({ text: w.text, time: w.time })) };
+        return withLineTime({ ...base, words: splitWords(line.text) }, time);
+      });
+      return {
+        ...state,
+        lines: loaded,
+        cursor: nextCursor(loaded, 0, state.granularity),
+        history: [],
+        nextId: state.nextId + loaded.length,
+      };
     }
 
     case "setGranularity":
-      return { ...state, granularity: action.granularity, cursor: { line: cursor.line, word: 0 } };
+      // Al cambiar de modo se sigue desde lo primero que falta: nunca se empieza de cero.
+      return { ...state, granularity: action.granularity, cursor: nextCursor(lines, 0, action.granularity) };
 
     case "tap": {
       const line = lines[cursor.line];
       if (!line) return state;
-      const time = Math.max(0, action.time);
+      const time = Math.max(0, round(action.time));
 
       if (state.granularity === "line" || line.words.length === 0) {
-        // Re-marcar una línea con palabras ya marcadas las desplaza con ella.
-        const patch = line.time === null ? { time } : { ...shiftLine(line, time - line.time), time };
-        return { ...state, lines: setLine(lines, cursor.line, patch), cursor: { line: cursor.line + 1, word: 0 } };
+        // Re-marcar una línea ya marcada la desplaza entera (con sus palabras).
+        const updated = line.time === null ? withLineTime(line, time) : shiftLine(line, time - line.time);
+        const nextLines = replaceLine(lines, cursor.line, updated);
+        const next =
+          state.granularity === "line"
+            ? { line: cursor.line + 1, word: 0 }
+            : nextCursor(nextLines, cursor.line + 1, "word");
+        return commit(state, nextLines, next);
       }
 
-      const patch: Partial<EditorLine> = { words: setWordTime(line, cursor.word, time) };
-      if (cursor.word === 0) patch.time = time;
-      const isLastWord = cursor.word >= line.words.length - 1;
-      return {
-        ...state,
-        lines: setLine(lines, cursor.line, patch),
-        cursor: isLastWord ? { line: cursor.line + 1, word: 0 } : { line: cursor.line, word: cursor.word + 1 },
-      };
+      const updated =
+        cursor.word === 0
+          ? withLineTime(line, time)
+          : { ...line, words: line.words.map((w, i) => (i === cursor.word ? { ...w, time } : w)) };
+      const nextLines = replaceLine(lines, cursor.line, updated);
+      // Dentro de la línea se avanza palabra a palabra; al acabarla, a lo siguiente sin marcar.
+      const next =
+        cursor.word + 1 < line.words.length
+          ? { line: cursor.line, word: cursor.word + 1 }
+          : nextCursor(nextLines, cursor.line + 1, "word");
+      return commit(state, nextLines, next);
     }
 
     case "undo": {
-      if (state.granularity === "line") {
-        if (cursor.line === 0) return state;
-        const index = cursor.line - 1;
-        const line = lines[index];
-        const cleared = { time: null, words: line.words.map((w) => ({ ...w, time: null })) };
-        return { ...state, lines: setLine(lines, index, cleared), cursor: { line: index, word: 0 } };
-      }
-
-      // Modo palabra: retrocede una posición (palabra o pausa) y borra su marca.
-      let target: EditorCursor;
-      if (cursor.word > 0) target = { line: cursor.line, word: cursor.word - 1 };
-      else if (cursor.line > 0) target = { line: cursor.line - 1, word: lastWordIndex(lines[cursor.line - 1]) };
-      else return state;
-
-      const line = lines[target.line];
-      const patch: Partial<EditorLine> = line.words.length ? { words: setWordTime(line, target.word, null) } : {};
-      if (target.word === 0) patch.time = null;
-      return { ...state, lines: setLine(lines, target.line, patch), cursor: target };
+      const previous = state.history[state.history.length - 1];
+      if (!previous) return state;
+      return { ...state, lines: previous.lines, cursor: previous.cursor, history: state.history.slice(0, -1) };
     }
 
     case "setCursor": {
-      const lineIndex = Math.min(Math.max(0, action.line), lines.length);
-      const word = Math.min(Math.max(0, action.word ?? 0), lastWordIndex(lines[lineIndex]));
-      return { ...state, cursor: { line: lineIndex, word: lines[lineIndex] ? word : 0 } };
+      const index = Math.min(Math.max(0, action.line), lines.length);
+      const words = lines[index]?.words.length ?? 0;
+      const word = state.granularity === "word" ? Math.min(Math.max(0, action.word ?? 0), Math.max(0, words - 1)) : 0;
+      return { ...state, cursor: { line: index, word } };
     }
 
     case "nudge": {
       const line = lines[action.index];
-      if (!line || (line.time === null && line.words.every((w) => w.time === null))) return state;
-      return { ...state, lines: setLine(lines, action.index, shiftLine(line, action.delta)) };
+      if (!line || effectiveLineTime(line) === null) return state;
+      return commit(state, replaceLine(lines, action.index, shiftLine(line, action.delta)), cursor);
     }
 
     case "clearTime": {
       const line = lines[action.index];
-      if (!line) return state;
-      return { ...state, lines: setLine(lines, action.index, { time: null, words: line.words.map((w) => ({ ...w, time: null })) }) };
+      if (!line || effectiveLineTime(line) === null) return state;
+      return commit(state, replaceLine(lines, action.index, clearLine(line)), cursor);
     }
 
-    case "clearAll":
-      return {
-        ...state,
-        lines: lines.map((l) => ({ ...l, time: null, words: l.words.map((w) => ({ ...w, time: null })) })),
-        cursor: { line: 0, word: 0 },
-      };
+    case "clearAll": {
+      if (!lines.some((l) => effectiveLineTime(l) !== null)) return state;
+      return commit(state, lines.map(clearLine), { line: 0, word: 0 });
+    }
   }
 }
 
@@ -185,11 +231,17 @@ export function effectiveLineTime(line: EditorLine): number | null {
   return line.time ?? line.words.find((w) => w.time !== null)?.time ?? null;
 }
 
+/** ¿Tiene la línea tiempos por palabra más allá de la primera (la que marca la línea)? */
+export function hasWordTimes(line: EditorLine): boolean {
+  return line.words.some((w, i) => i > 0 && w.time !== null);
+}
+
 /**
  * Palabras para exportar: las no marcadas se unen a la anterior (las del principio, a la primera
- * marcada). Devuelve undefined si la línea no tiene ninguna palabra marcada.
+ * marcada). Solo si la línea tiene tiempos por palabra; si no, se exporta como línea normal.
  */
 function exportWords(line: EditorLine): LrcWord[] | undefined {
+  if (!hasWordTimes(line)) return undefined;
   const result: LrcWord[] = [];
   let pending = "";
   for (const word of line.words) {
@@ -203,22 +255,21 @@ function exportWords(line: EditorLine): LrcWord[] | undefined {
       pending += word.text;
     }
   }
-  if (!result.length) return undefined;
   const last = result[result.length - 1];
   result[result.length - 1] = { ...last, text: last.text.trimEnd() };
   return result;
 }
 
 /** Líneas sincronizadas → documento LRC (las que no tienen tiempo se omiten). */
-export function toLrcDocument(state: SyncEditorState, metadata: LrcMetadata): LrcDocument {
-  const lines: LrcLine[] = [];
-  for (const line of state.lines) {
+export function toLrcDocument(lines: readonly EditorLine[], metadata: LrcMetadata): LrcDocument {
+  const result: LrcLine[] = [];
+  for (const line of lines) {
     const time = effectiveLineTime(line);
     if (time === null) continue;
     const words = exportWords(line);
-    lines.push(words ? { id: line.id, time, text: line.text, words } : { id: line.id, time, text: line.text });
+    result.push(words ? { id: line.id, time, text: line.text, words } : { id: line.id, time, text: line.text });
   }
-  return { metadata, lines: lines.sort((a, b) => a.time - b.time) };
+  return { metadata, lines: result.sort((a, b) => a.time - b.time) };
 }
 
 /** Líneas cuyo tiempo es menor que el de una línea anterior: casi siempre un error al marcar. */

@@ -4,7 +4,13 @@ import { memo, useEffect, useRef } from "react";
 import { Minus, Plus, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import type { EditorCursor, EditorLine, SyncEditorAction, SyncGranularity } from "@/lib/editor/sync-editor";
+import {
+  effectiveLineTime,
+  type EditorCursor,
+  type EditorLine,
+  type SyncEditorAction,
+  type SyncGranularity,
+} from "@/lib/editor/sync-editor";
 import { formatLrcTimestamp } from "@/lib/lrc/serialize";
 import { cn } from "@/lib/utils";
 
@@ -20,6 +26,8 @@ interface SyncLineListProps {
   playingIndex: number;
   outOfOrder: Set<number>;
   dispatch: (action: SyncEditorAction) => void;
+  /** Lleva el cursor a una línea (o palabra) para volver a marcarla desde ahí. Debe ser estable. */
+  onSelect: (line: number, word?: number) => void;
   onSeek: (seconds: number) => void;
   className?: string;
 }
@@ -32,6 +40,7 @@ export const SyncLineList = memo(function SyncLineList({
   playingIndex,
   outOfOrder,
   dispatch,
+  onSelect,
   onSeek,
   className,
 }: SyncLineListProps) {
@@ -63,6 +72,7 @@ export const SyncLineList = memo(function SyncLineList({
         const showWords = granularity === "word" && line.words.length > 0;
         const isPlaying = index === playingIndex;
         const isWrong = outOfOrder.has(index);
+        const lineTime = effectiveLineTime(line);
         return (
           <li
             key={line.id}
@@ -75,16 +85,16 @@ export const SyncLineList = memo(function SyncLineList({
           >
             <button
               type="button"
-              disabled={line.time === null}
-              onClick={() => line.time !== null && onSeek(line.time)}
-              title={line.time === null ? "Sin marcar" : "Ir a este tiempo"}
+              disabled={lineTime === null}
+              onClick={() => lineTime !== null && onSeek(lineTime)}
+              title={lineTime === null ? "Sin marcar" : "Escuchar desde aquí"}
               className={cn(
                 "w-[4.75rem] shrink-0 rounded px-1 text-left font-mono text-xs tabular-nums",
                 "enabled:hover:bg-muted disabled:text-muted-foreground/50",
                 isWrong && "text-destructive",
               )}
             >
-              {line.time === null ? "--:--.--" : formatLrcTimestamp(line.time)}
+              {lineTime === null ? "--:--.--" : formatLrcTimestamp(lineTime)}
             </button>
 
             {showWords ? (
@@ -93,8 +103,8 @@ export const SyncLineList = memo(function SyncLineList({
                   <button
                     key={wordIndex}
                     type="button"
-                    onClick={() => dispatch({ type: "setCursor", line: index, word: wordIndex })}
-                    title={word.time === null ? "Sin marcar: marcar desde aquí" : formatLrcTimestamp(word.time)}
+                    onClick={() => onSelect(index, wordIndex)}
+                    title={word.time === null ? "Sin marcar: marcar desde aquí" : `${formatLrcTimestamp(word.time)}: volver a marcar`}
                     className={cn(
                       "rounded whitespace-pre transition-colors hover:bg-muted",
                       word.time === null ? "text-foreground/40" : "text-foreground",
@@ -108,8 +118,8 @@ export const SyncLineList = memo(function SyncLineList({
             ) : (
               <button
                 type="button"
-                onClick={() => dispatch({ type: "setCursor", line: index })}
-                title="Marcar desde esta línea"
+                onClick={() => onSelect(index)}
+                title="Volver a marcar desde esta línea"
                 className={cn(
                   "min-w-0 flex-1 truncate rounded px-1 text-left text-base transition-colors hover:bg-muted",
                   isPlaying ? "font-semibold text-foreground" : "text-foreground/60",
@@ -120,7 +130,7 @@ export const SyncLineList = memo(function SyncLineList({
               </button>
             )}
 
-            {line.time !== null && (
+            {lineTime !== null && (
               <span className="flex shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
                 <Button
                   variant="ghost"

@@ -1,0 +1,9 @@
+# Saltos de línea LF en el repositorio y en la copia de trabajo, en cualquier sistema.
+* text=auto eol=lf
+
+# Binarios
+*.ico binary
+*.png binary
+*.jpg binary
+*.mp3 binary
+*.wav binary

@@ -26,6 +26,9 @@ interface LyricLineProps {
   cursorFragment?: number;
 }
 
+/** Cuánto puede salirse el relleno de la caja de su sílaba (tildes, colas de letra). */
+const FILL_BLEED = "0.3em";
+
 /** Resaltado de "lo siguiente a marcar": un fondo suave que no mueve el texto. */
 const CURSOR_BOX =
   "rounded-[0.15em] bg-foreground/8 box-decoration-clone";
@@ -86,8 +89,8 @@ export const LyricLine = memo(function LyricLine({
             const trailing = lastText.slice(lastText.trimEnd().length);
             return (
               <span key={first} aria-hidden>
-                {/* La raya es un elemento aparte, no `underline`: el relleno por sílaba (`bg-clip-text`)
-                    también pintaría el subrayado. */}
+                {/* La raya es un elemento aparte, no `underline`: así el relleno por sílaba (una copia
+                    superpuesta) no la duplica. */}
                 <span className="relative">
                   <span
                     className={cn(
@@ -103,13 +106,22 @@ export const LyricLine = memo(function LyricLine({
                     // palabras, cada palabra se pinta de golpe al empezar.
                     const fragment =
                       isKaraoke && bySyllable ? (
-                        <span
-                          className="bg-clip-text text-transparent"
-                          style={{
-                            backgroundImage: `linear-gradient(90deg, var(--lyric-active) ${fill * 100}%, var(--lyric-upcoming) ${fill * 100}%)`,
-                          }}
-                        >
+                        // El relleno es una copia encima, recortada con `clip-path`: no toca la maquetación
+                        // (el interletrado sigue igual) y el recorte puede salirse de la caja para incluir
+                        // las tildes que sobresalen de su letra («í», «Á»), que `bg-clip-text` cortaría.
+                        <span className="relative">
                           {text}
+                          {fill > 0 && (
+                            <span
+                              aria-hidden
+                              className="pointer-events-none absolute top-0 left-0 whitespace-pre text-(--lyric-active) [line-height:normal]"
+                              style={{
+                                clipPath: `inset(-${FILL_BLEED} calc(${1 - fill} * (100% + 2 * ${FILL_BLEED}) - ${FILL_BLEED}) -${FILL_BLEED} -${FILL_BLEED})`,
+                              }}
+                            >
+                              {text}
+                            </span>
+                          )}
                         </span>
                       ) : (
                         <span

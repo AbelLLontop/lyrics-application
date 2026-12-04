@@ -60,11 +60,16 @@ export function toSrt(doc: LrcDocument, duration?: number): string {
     .join("\n");
 }
 
-/** WebVTT; con tiempos por palabra usa las marcas de karaoke `<hh:mm:ss.mmm>` dentro del texto. */
+/** WebVTT; con tiempos por palabra (o sílaba) usa las marcas de karaoke `<hh:mm:ss.mmm>` dentro del texto. */
 export function toVtt(doc: LrcDocument, duration?: number): string {
   const cues = buildTimeline(doc, duration).map((line) => {
+    const tag = (start: number, first: boolean) => (first ? "" : `<${timestamp(start, ".")}>`);
     const text = line.words
-      ? line.words.map((w, i) => (i === 0 ? w.text : `<${timestamp(w.start, ".")}>${w.text}`)).join(" ")
+      ? line.words
+          .map((w, i) =>
+            (w.syllables ?? [w]).map((s, j) => tag(s.start, i === 0 && j === 0) + s.text).join(""),
+          )
+          .join(" ")
       : line.text;
     return `${timestamp(line.start, ".")} --> ${timestamp(line.end, ".")}\n${text}\n`;
   });
@@ -78,7 +83,14 @@ export function toJson(doc: LrcDocument, duration?: number): string {
     end: round(line.end),
     text: line.text,
     ...(line.words && {
-      words: line.words.map((w) => ({ start: round(w.start), end: round(w.end), text: w.text })),
+      words: line.words.map((w) => ({
+        start: round(w.start),
+        end: round(w.end),
+        text: w.text,
+        ...(w.syllables && {
+          syllables: w.syllables.map((s) => ({ start: round(s.start), end: round(s.end), text: s.text })),
+        }),
+      })),
     }),
   }));
   const { title, artist, album } = doc.metadata;

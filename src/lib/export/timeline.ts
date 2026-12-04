@@ -4,10 +4,18 @@ import type { LrcDocument } from "@/lib/lrc/types";
 /** Duración de la última línea si no hay nada después que marque su final. */
 export const LAST_LINE_SECONDS = 5;
 
+export interface TimedSyllable {
+  text: string;
+  start: number;
+  end: number;
+}
+
 export interface TimedWord {
   text: string;
   start: number;
   end: number;
+  /** Solo si la palabra se marcó por sílabas (más de un fragmento). */
+  syllables?: TimedSyllable[];
 }
 
 export interface TimedLine {
@@ -37,11 +45,23 @@ export function buildTimeline(doc: LrcDocument, duration?: number): TimedLine[] 
 
     const timed: TimedLine = { text: line.text, start: line.time, end };
     if (line.words?.length) {
-      timed.words = getWordSpans(line, next ?? end).map((w) => ({
-        text: w.text.trim(),
-        start: w.start,
-        end: Math.min(w.end, end),
-      }));
+      // Los fragmentos son palabras o sílabas: una palabra acaba en el fragmento que termina en espacio.
+      const spans = getWordSpans(line, next ?? end);
+      const words: TimedWord[] = [];
+      let group: TimedSyllable[] = [];
+      spans.forEach((span, j) => {
+        group.push({ text: span.text.trim(), start: span.start, end: Math.min(span.end, end) });
+        if (!/\s$/.test(span.text) && j < spans.length - 1) return;
+        const word: TimedWord = {
+          text: group.map((g) => g.text).join(""),
+          start: group[0].start,
+          end: group[group.length - 1].end,
+        };
+        if (group.length > 1) word.syllables = group;
+        words.push(word);
+        group = [];
+      });
+      timed.words = words;
     }
     result.push(timed);
   });

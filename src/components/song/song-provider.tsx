@@ -59,7 +59,12 @@ export function SongProvider({ children }: { children: React.ReactNode }) {
   const replaceLyrics = useCallback((lines: LyricsInput, name: string | null) => {
     dispatch({ type: "load", lines });
     // Un LRC con tiempos por palabra se sigue editando palabra a palabra.
-    dispatch({ type: "setGranularity", granularity: lines.some((l) => l.words) ? "word" : "line" });
+    // Fragmentos que no acaban en espacio (salvo el último) son trozos de palabra: se marcó por sílabas.
+    const bySyllable = lines.some((l) => l.words?.some((w, i, all) => i < all.length - 1 && !/\s$/.test(w.text)));
+    dispatch({
+      type: "setGranularity",
+      granularity: bySyllable ? "syllable" : lines.some((l) => l.words) ? "word" : "line",
+    });
     setLyricsName(name);
   }, []);
 
@@ -103,7 +108,7 @@ export function SongProvider({ children }: { children: React.ReactNode }) {
 
   const getCurrentTime = useCallback(() => audioRef.current?.currentTime ?? 0, [audioRef]);
 
-  const { isReady, isPlaying, duration, toggle, seek } = player;
+  const { isReady, isPlaying, duration, toggle, seek, playbackRate, setPlaybackRate } = player;
   const value = useMemo<SongContextValue>(
     () => ({
       audioFile,
@@ -116,7 +121,7 @@ export function SongProvider({ children }: { children: React.ReactNode }) {
       replaceLyrics,
       loadFiles,
       error: loadError ?? playbackError,
-      player: { isReady, isPlaying, duration, toggle, seek },
+      player: { isReady, isPlaying, duration, toggle, seek, playbackRate, setPlaybackRate },
       getCurrentTime,
     }),
     [
@@ -134,6 +139,8 @@ export function SongProvider({ children }: { children: React.ReactNode }) {
       duration,
       toggle,
       seek,
+      playbackRate,
+      setPlaybackRate,
       getCurrentTime,
     ],
   );

@@ -14,6 +14,9 @@ export interface AudioPlayer {
   error: string | null;
   toggle: () => void;
   seek: (seconds: number) => void;
+  /** Velocidad (1 = normal). El tono se conserva; los tiempos siguen siendo los de la canción. */
+  playbackRate: number;
+  setPlaybackRate: (rate: number) => void;
 }
 
 /**
@@ -28,6 +31,7 @@ export function useAudioPlayer(file: Blob | null): AudioPlayer {
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [playbackRate, setRate] = useState(1);
 
   // Sincroniza el archivo con el elemento <audio> (sistema externo).
   useEffect(() => {
@@ -125,5 +129,16 @@ export function useAudioPlayer(file: Blob | null): AudioPlayer {
     setCurrentTime(clamped);
   }, []);
 
-  return { audioRef, isReady, isPlaying, currentTime, duration, error, toggle, seek };
+  // Al cargar otro archivo el elemento vuelve a `defaultPlaybackRate`: se fijan los dos.
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.preservesPitch = true;
+    audio.defaultPlaybackRate = playbackRate;
+    audio.playbackRate = playbackRate;
+  }, [playbackRate, file, isReady]);
+
+  const setPlaybackRate = useCallback((rate: number) => setRate(rate), []);
+
+  return { audioRef, isReady, isPlaying, currentTime, duration, error, toggle, seek, playbackRate, setPlaybackRate };
 }

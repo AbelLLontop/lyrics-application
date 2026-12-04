@@ -1,38 +1,50 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { AlertCircle, AudioLines, CheckCircle2, Pencil, Sparkles, Undo2 } from "lucide-react";
+import { AlertCircle, AudioLines, Music, Undo2, Upload } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
 import { SyncLineList } from "@/components/workspace/sync-line-list";
 import { AudioControls } from "@/components/player/audio-controls";
 import { LyricsView } from "@/components/player/lyrics-view";
+import { SpeedButton } from "@/components/player/speed-button";
 import { usePlaybackTime, useSong } from "@/components/song/song-provider";
 import { ExportMenu } from "@/components/workspace/export-menu";
 import { FileDropzone } from "@/components/player/file-dropzone";
 import { LyricsInput } from "@/components/workspace/lyrics-input";
+import { LineTimingEditor } from "@/components/workspace/line-timing-editor";
+import { pillButton, textButton } from "@/components/workspace/button-styles";
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
+import { useDecodedAudio } from "@/hooks/use-decoded-audio";
+import { computePeaks } from "@/lib/audio/peaks";
 import {
   effectiveLineTime,
   findOutOfOrderLines,
+  hasSyllableTimes,
+  countSectionNotes,
   linesFromText,
+  mergeLines,
   nextCursor,
+  previewFragmentIndex,
+  toPreviewLines,
   type EditorLine,
   type SyncGranularity,
 } from "@/lib/editor/sync-editor";
 import { findActiveLineIndex } from "@/lib/lrc/active-line";
+import { PENDING_TIME } from "@/lib/lrc/karaoke";
 import type { LrcLine } from "@/lib/lrc/types";
-import { songBackground } from "@/lib/song-color";
+import { songAccent, songGlow } from "@/lib/song-color";
 import { cn } from "@/lib/utils";
 
 /** Salto de ← / → y de los botones de retroceder/avanzar, en segundos. */
 const SEEK_STEP = 3;
 /** Al elegir una línea, el audio se coloca este tiempo antes para oírla entrar. */
 const PREROLL_SECONDS = 1;
+/** Barras de la forma de onda. */
+const WAVEFORM_BARS = 110;
 
-/** Tiempo de las líneas aún sin marcar en la vista previa: nunca llegan a sonar. */
-const UNMARKED_TIME = Number.MAX_SAFE_INTEGER;
+/** Tiempo de lo aún sin marcar en la vista previa: nunca llega a sonar. */
+const UNMARKED_TIME = PENDING_TIME;
 
 /**
  * La app entera: se sube la canción y, a partir de ahí, siempre dos paneles: la letra para pegar o
@@ -57,26 +69,50 @@ export function SongWorkspace() {
 
   // Borrador de la letra: existe mientras se escribe o corrige el texto.
   const [draft, setDraft] = useState<string | null>(null);
+  // Verso abierto en la onda ampliada (por id: sobrevive a que cambien los índices).
+  const [fineTuneId, setFineTuneId] = useState<string | null>(null);
   const [mobilePanel, setMobilePanel] = useState<"sync" | "preview">("sync");
   const isEditingText = draft !== null || state.lines.length === 0;
   const draftText = draft ?? state.lines.map((l) => l.text).join("\n");
   const draftLines = useMemo(() => linesFromText(draftText), [draftText]);
+  // Mientras se corrige el texto, la vista previa ya lo muestra aplicado, con las marcas que conserva.
+  const shownLines = useMemo(
+    () => (isEditingText ? mergeLines(state.lines, draftLines, (k) => `draft-${k}`).lines : state.lines),
+    [isEditingText, state.lines, draftLines],
+  );
   // Vista previa: lo ya marcado, sincronizado, seguido de la letra que falta (que nunca se activa).
-  const previewLines = useMemo<LrcLine[]>(() => {
-    const pending = isEditingText ? draftLines : state.lines.filter((l) => effectiveLineTime(l) === null).map((l) => l.text);
-    return [
-      ...(isEditingText ? [] : document.lines),
-      ...pending.map((text, i) => ({ id: `pending-${i}`, time: UNMARKED_TIME, text })),
-    ];
-  }, [isEditingText, draftLines, state.lines, document.lines]);
+  const syncedPreview = useMemo(
+    () => toPreviewLines(shownLines, UNMARKED_TIME, state.granularity),
+    [shownLines, state.granularity],
+  );
+  const previewLines = useMemo(
+    () => withPendingLines(syncedPreview, shownLines, UNMARKED_TIME),
+    [shownLines, syncedPreview],
+  );
+
+  const decoded = useDecodedAudio(audioFile);
+  const peaks = useMemo(() => (decoded ? computePeaks(decoded.channels, WAVEFORM_BARS) : null), [decoded]);
+  const marks = useMemo(
+    () => state.lines.map(effectiveLineTime).filter((t): t is number => t !== null),
+    [state.lines],
+  );
 
   const outOfOrder = useMemo(() => findOutOfOrderLines(state.lines), [state.lines]);
   const markedCount = state.lines.filter((l) => effectiveLineTime(l) !== null).length;
   const playingIndex = findPlayingIndex(state.lines, currentTime);
   const nextLine = state.lines[state.cursor.line];
-  const nextWord = state.granularity === "word" ? nextLine?.words[state.cursor.word] : undefined;
+  const nextWord = state.granularity !== "line" ? nextLine?.words[state.cursor.word] : undefined;
+  const nextSyllable = state.granularity === "syllable" ? nextWord?.syllables[state.cursor.syllable] : undefined;
   const isDone = !nextLine;
-  const previewIndex = findActiveLineIndex(document.lines, currentTime);
+  const previewCursor = useMemo(
+    () =>
+      nextLine && !isEditingText
+        ? { lineId: nextLine.id, fragment: previewFragmentIndex(nextLine, state.cursor, state.granularity) }
+        : undefined,
+    [nextLine, isEditingText, state.cursor, state.granularity],
+  );
+  const syncedIndex = findActiveLineIndex(syncedPreview, currentTime);
+  const previewIndex = syncedIndex === -1 ? -1 : previewLines.indexOf(syncedPreview[syncedIndex]);
 
   /** Coloca el audio justo antes de la línea `index` (o en la última marcada antes de ella). */
   const seekBefore = useCallback(
@@ -94,12 +130,27 @@ export function SongWorkspace() {
   const seekPreview = useCallback((time: number) => time < UNMARKED_TIME && seek(time), [seek]);
 
   const selectPosition = useCallback(
-    (line: number, word?: number) => {
-      dispatch({ type: "setCursor", line, word });
-      seekBefore(state.lines, line);
+    (line: number, word?: number, syllable?: number) => {
+      dispatch({ type: "setCursor", line, word, syllable });
+      // Una palabra o sílaba ya marcada se escucha desde justo antes; si no, desde antes de su línea.
+      const target = word !== undefined ? state.lines[line]?.words[word] : undefined;
+      const wordTime = syllable !== undefined ? target?.syllables[syllable]?.time : target?.time;
+      if (wordTime != null) seek(Math.max(0, wordTime - PREROLL_SECONDS));
+      else seekBefore(state.lines, line);
     },
-    [dispatch, seekBefore, state.lines],
+    [dispatch, seek, seekBefore, state.lines],
   );
+
+  const openFineTune = useCallback((index: number) => setFineTuneId(state.lines[index]?.id ?? null), [state.lines]);
+  const fineTuneIndex = fineTuneId === null || isEditingText ? -1 : state.lines.findIndex((l) => l.id === fineTuneId);
+  const fineTuneLine = state.lines[fineTuneIndex];
+  const fineTuneNext =
+    fineTuneIndex === -1
+      ? null
+      : (state.lines
+          .slice(fineTuneIndex + 1)
+          .map(effectiveLineTime)
+          .find((t): t is number => t !== null) ?? null);
 
   function changeGranularity(granularity: SyncGranularity) {
     if (granularity === state.granularity) return;
@@ -115,16 +166,10 @@ export function SongWorkspace() {
     if (files.some((f) => f.name.toLowerCase().endsWith(".lrc"))) setDraft(null);
   }
 
-  function startSync() {
-    const current = state.lines.map((l) => l.text);
-    const unchanged = current.length === draftLines.length && current.every((t, i) => t === draftLines[i]);
-    if (!unchanged) {
-      if (markedCount > 0 && !window.confirm("La letra cambió: se perderán las marcas de tiempo. ¿Continuar?")) return;
-      replaceLyrics(
-        draftLines.map((text) => ({ text })),
-        null,
-      );
-    }
+  /** Aplica la letra corregida: lo que no cambió conserva sus marcas (y se puede deshacer). */
+  function applyDraft() {
+    if (state.lines.length === 0) replaceLyrics(draftLines.map((text) => ({ text })), null);
+    else dispatch({ type: "editText", lines: draftLines });
     setDraft(null);
   }
 
@@ -144,217 +189,264 @@ export function SongWorkspace() {
         },
   );
 
-  const tapLabel = isDone
-    ? "Todo marcado"
-    : nextWord
-      ? `Marcar palabra: ${nextWord.text}`
-      : `Marcar: ${nextLine.text || "♪ (pausa)"}`;
+  const tapLabel = isEditingText
+    ? "Pega la letra primero"
+    : isDone
+      ? "Todo marcado"
+      : nextSyllable
+        ? `Marcar «${nextSyllable.text.trim()}»`
+        : nextWord
+          ? `Marcar «${nextWord.text.trim()}»`
+        : "Marcar verso";
 
   const songName = metadata.title || audioFile?.name.replace(/\.[^.]+$/, "") || "";
+  const colorSeed = metadata.title || lyricsName || audioFile?.name || "";
+  const songStyle = {
+    "--song-accent": songAccent(colorSeed),
+    "--song-glow": songGlow(colorSeed),
+  } as React.CSSProperties;
 
   if (!audioFile) {
     return (
-      <main className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-8">
-        <header className="flex items-center gap-3">
-          <AudioLines className="size-8 shrink-0 text-primary" aria-hidden />
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight">Sincroniza la letra de tu canción</h1>
-            <p className="text-sm text-muted-foreground">
-              Sube la canción, pega la letra y marca cada verso mientras suena. Luego descárgala en LRC, SRT, VTT o JSON.
-            </p>
-          </div>
+      <main className="relative flex min-h-0 flex-1 flex-col">
+        <Glow />
+        <header className="relative flex items-center gap-2 px-6 py-4 text-sm font-semibold sm:px-10">
+          <AudioLines className="size-4 text-muted-foreground" aria-hidden />
+          Letras sincronizadas
         </header>
-        {error && <ErrorAlert message={error} />}
+        {error && (
+          <div className="relative px-6 sm:px-10">
+            <ErrorAlert message={error} />
+          </div>
+        )}
         <FileDropzone
           onFiles={handleFiles}
-          title="Arrastra aquí tu canción"
-          description="MP3, WAV, M4A… Si ya tienes un .lrc y quieres corregirlo, suéltalo también."
-          lrcPlaceholder=".lrc (opcional)"
-          className="flex-1 justify-center"
-        />
+          className="group/drop relative flex flex-1 flex-col justify-center px-6 pb-16 sm:px-16 lg:px-24"
+        >
+          {({ open, isDragging }) => (
+            <>
+              <h1 className="sr-only">Sincroniza la letra de tu canción</h1>
+              <ol
+                aria-hidden
+                className="space-y-1 text-4xl leading-[1.1] font-extrabold tracking-[-0.035em] sm:text-6xl"
+              >
+                <li className={cn("transition-colors", isDragging ? "text-(--song-accent)" : "text-foreground")}>
+                  {isDragging ? "Suéltala aquí." : "Sube tu canción."}
+                </li>
+                <li className="text-foreground/30">Pega la letra.</li>
+                <li className="text-foreground/20">Marca cada verso mientras suena.</li>
+                <li className="text-foreground/12">Descárgala en LRC, SRT, VTT o JSON.</li>
+              </ol>
+              <div className="mt-10 flex flex-wrap items-center gap-x-5 gap-y-3">
+                <button type="button" className={cn(pillButton, "h-11 px-5 text-base")} onClick={open}>
+                  <Upload />
+                  Elegir canción
+                </button>
+                <p className="max-w-md text-sm text-muted-foreground">
+                  O arrástrala aquí. MP3, WAV o M4A, y un .lrc si ya tienes uno. Nada sale de tu navegador.
+                </p>
+              </div>
+            </>
+          )}
+        </FileDropzone>
       </main>
     );
   }
 
   return (
-    <main className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col gap-4 px-4 pt-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <AudioLines className="size-7 shrink-0 text-primary" aria-hidden />
-          <div className="min-w-0">
-            <h1 className="truncate text-xl font-bold tracking-tight sm:text-2xl" title={audioFile.name}>
+    <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden" style={songStyle}>
+      <Glow />
+      <header className="relative flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
+        <div className="flex min-w-40 flex-1 items-center gap-3">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-(--song-accent)/14 text-(--song-accent)">
+            <Music className="size-4" aria-hidden />
+          </span>
+          <div className="min-w-0 leading-tight">
+            <h1 className="truncate text-sm font-bold" title={audioFile.name}>
               {songName}
             </h1>
-            <p className="truncate text-sm text-muted-foreground">
-              {isEditingText
-                ? "Pega la letra a la izquierda; a la derecha verás cómo queda."
-                : [metadata.artist, `${markedCount} de ${state.lines.length} líneas marcadas`].filter(Boolean).join(" · ")}
-            </p>
+            <p className="truncate text-xs text-muted-foreground">{metadata.artist || "Artista desconocido"}</p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <FileDropzone compact showChips={false} onFiles={handleFiles} audioName={audioFile.name} />
+        <div className="flex items-center gap-1">
+          <FileDropzone onFiles={handleFiles}>
+            {({ open }) => (
+              <button type="button" className={textButton} onClick={open} aria-label="Cambiar canción">
+                Cambiar<span className="max-sm:hidden"> canción</span>
+              </button>
+            )}
+          </FileDropzone>
           {!isEditingText && (
-            <Button variant="ghost" onClick={() => setDraft(draftText)}>
-              <Pencil />
+            <button type="button" className={textButton} onClick={() => setDraft(draftText)}>
               Editar letra
-            </Button>
+            </button>
           )}
-          <ExportMenu document={document} duration={duration} audioName={audioFile.name} />
+          <span className="ml-2">
+            <ExportMenu document={document} duration={duration} audioName={audioFile.name} />
+          </span>
         </div>
       </header>
 
-      {error && <ErrorAlert message={error} />}
+      {error && (
+        <div className="relative px-5 pb-3">
+          <ErrorAlert message={error} />
+        </div>
+      )}
 
-      {/* Selector solo en pantallas pequeñas; en grandes se ven los dos paneles. */}
-      <div className="inline-flex self-start rounded-lg border p-0.5 sm:hidden" role="group" aria-label="Panel">
+      {/* Selector solo en pantallas pequeñas; desde `sm` se ven los dos paneles. */}
+      <div className="relative flex gap-5 border-t border-border px-5 pt-3 sm:hidden" role="group" aria-label="Panel">
         {(
           [
             ["sync", isEditingText ? "Letra" : "Marcar"],
             ["preview", "Vista previa"],
           ] as const
         ).map(([value, label]) => (
-          <Button
-            key={value}
-            size="sm"
-            variant={mobilePanel === value ? "secondary" : "ghost"}
-            aria-pressed={mobilePanel === value}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => setMobilePanel(value)}
-          >
+          <Tab key={value} selected={mobilePanel === value} onSelect={() => setMobilePanel(value)}>
             {label}
-          </Button>
+          </Tab>
         ))}
       </div>
 
-      <div className="grid min-h-0 flex-1 gap-4 sm:grid-cols-2">
+      <div className="relative grid min-h-0 flex-1 sm:grid-cols-[minmax(17rem,24rem)_minmax(0,1fr)] sm:border-t sm:border-border">
         <section
           aria-label={isEditingText ? "Letra" : "Marcar tiempos"}
-          className={cn("flex min-h-0 flex-col gap-3", mobilePanel !== "sync" && "max-sm:hidden")}
+          className={cn(
+            "flex min-h-0 flex-col gap-3 px-5 pt-4 sm:border-r sm:border-border",
+            mobilePanel !== "sync" && "max-sm:hidden",
+          )}
         >
           {isEditingText ? (
             <LyricsInput
               text={draftText}
+              sectionNotes={countSectionNotes(draftText)}
               onTextChange={setDraft}
               lineCount={draftLines.length}
-              onDone={startSync}
+              onDone={applyDraft}
+              isNew={state.lines.length === 0}
               onCancel={state.lines.length > 0 ? () => setDraft(null) : undefined}
             />
           ) : (
             <>
-              <div className="flex flex-wrap items-center gap-2">
-                <div role="group" aria-label="Qué marcar" className="inline-flex rounded-lg border p-0.5">
-                  {(
-                    [
-                      ["line", "Líneas"],
-                      ["word", "Palabras (karaoke)"],
-                    ] as const
-                  ).map(([value, label]) => (
-                    <Button
-                      key={value}
-                      size="sm"
-                      variant={state.granularity === value ? "secondary" : "ghost"}
-                      aria-pressed={state.granularity === value}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => changeGranularity(value)}
-                    >
-                      {label}
-                    </Button>
-                  ))}
-                </div>
-                <span className="text-xs text-muted-foreground">
-                  {state.granularity === "line"
-                    ? "Pulsa Enter cuando empiece cada línea."
-                    : "Enter marca la siguiente palabra en gris; lo ya marcado se conserva."}
+              <div className="flex items-center gap-5" role="group" aria-label="Qué marcar">
+                {(
+                  [
+                    ["line", "Versos"],
+                    ["word", "Palabras"],
+                    ["syllable", "Sílabas"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <Tab key={value} selected={state.granularity === value} onSelect={() => changeGranularity(value)}>
+                    {label}
+                  </Tab>
+                ))}
+                <span className="ml-auto text-xs text-muted-foreground tabular-nums" title="Versos marcados">
+                  {markedCount}/{state.lines.length}
                 </span>
               </div>
 
-              {isDone && (
-                <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm">
-                  <CheckCircle2 className="size-5 shrink-0 text-primary" aria-hidden />
-                  <p className="min-w-0 flex-1">
+              {isDone ? (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                  <span className="size-1.5 rounded-full bg-(--song-accent)" aria-hidden />
+                  <p className="text-foreground">
                     {state.granularity === "line"
-                      ? "¡Listo! Ya puedes descargar el archivo. Si quieres karaoke palabra a palabra, afina las palabras."
-                      : "¡Todo marcado! Revisa la vista previa y descarga el archivo."}
+                      ? "Todo marcado. Ya puedes descargarla."
+                      : state.granularity === "word"
+                        ? "Todo marcado, palabra a palabra."
+                        : "Todo marcado, sílaba a sílaba."}
                   </p>
                   {state.granularity === "line" && (
-                    <Button size="sm" variant="outline" onClick={() => changeGranularity("word")}>
-                      <Sparkles />
-                      Afinar palabras
-                    </Button>
+                    <button type="button" className={cn(textButton, "h-7 px-0 text-(--song-accent) hover:text-foreground")} onClick={() => changeGranularity("word")}>
+                      Afinar palabras para karaoke
+                    </button>
                   )}
                 </div>
-              )}
-
-              {outOfOrder.size > 0 && (
-                <p className="text-sm text-destructive">
-                  {outOfOrder.size === 1 ? "Una línea tiene" : `${outOfOrder.size} líneas tienen`} un tiempo anterior al
-                  de una línea previa (en rojo): haz clic en ella y vuelve a marcarla.
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  {state.granularity === "line"
+                    ? "Lo resaltado es lo siguiente que marcas: pulsa Enter justo cuando empiece a sonar. La raya de color sigue a la música."
+                    : state.granularity === "word"
+                      ? "Lo resaltado es la siguiente palabra: pulsa Enter justo cuando empiece a sonar. ¿Va muy rápido? Baja la velocidad o afina el verso con la onda (pasa el ratón por él)."
+                      : "Lo resaltado es la siguiente sílaba: pulsa Enter justo cuando empiece a sonar. ¿Va muy rápido? Baja la velocidad o afina el verso con la onda (pasa el ratón por él)."}
                 </p>
               )}
 
-              <div className="min-h-0 flex-1 overflow-hidden rounded-xl border bg-card">
-                <SyncLineList
-                  lines={state.lines}
-                  cursor={state.cursor}
-                  granularity={state.granularity}
-                  playingIndex={playingIndex}
-                  outOfOrder={outOfOrder}
-                  dispatch={dispatch}
-                  onSelect={selectPosition}
-                  onSeek={seek}
-                  className="h-full"
-                />
-              </div>
+              {outOfOrder.size > 0 && (
+                <p className="text-xs text-destructive">
+                  {outOfOrder.size === 1 ? "Un verso tiene" : `${outOfOrder.size} versos tienen`} un tiempo anterior al
+                  del verso previo. Haz clic en él y vuelve a marcarlo.
+                </p>
+              )}
+
+              <SyncLineList
+                lines={state.lines}
+                cursor={state.cursor}
+                granularity={state.granularity}
+                playingIndex={playingIndex}
+                outOfOrder={outOfOrder}
+                dispatch={dispatch}
+                onSelect={selectPosition}
+                onSeek={seek}
+                onFineTune={openFineTune}
+                className="-mx-1 min-h-0 flex-1 px-1"
+              />
             </>
           )}
         </section>
 
         <section
           aria-label="Vista previa"
-          className={cn("flex min-h-0 flex-col gap-3", mobilePanel !== "preview" && "max-sm:hidden")}
+          className={cn("min-h-0 px-5 sm:px-10 lg:px-14", mobilePanel !== "preview" && "max-sm:hidden")}
         >
-          <p className="text-xs text-muted-foreground max-sm:hidden">
-            Vista previa · {document.lines.length > 0 ? "así se verá sincronizada" : "se irá sincronizando al marcar"}
-          </p>
-          <div className="min-h-0 flex-1 overflow-hidden rounded-xl">
-            {previewLines.length > 0 ? (
-              <LyricsView
-                lines={previewLines}
-                activeIndex={isEditingText ? -1 : previewIndex}
-                currentTime={currentTime}
-                onSeek={seekPreview}
-                background={songBackground(metadata.title || lyricsName || audioFile.name)}
-                className="h-full"
-              />
-            ) : (
-              <div
-                className="flex h-full items-center justify-center rounded-xl p-8 text-center text-sm text-white/70"
-                style={{ background: songBackground(metadata.title || lyricsName || audioFile.name) }}
-              >
-                Aquí aparecerá tu letra.
-              </div>
-            )}
-          </div>
+          {previewLines.length > 0 ? (
+            <LyricsView
+              lines={previewLines}
+              activeIndex={previewIndex}
+              currentTime={currentTime}
+              onSeek={seekPreview}
+              cursor={previewCursor}
+              className="h-full"
+            />
+          ) : (
+            <p className="pt-[12dvh] text-3xl font-extrabold tracking-[-0.03em] text-foreground/17 sm:text-[2.6rem]">
+              Aquí aparecerá tu letra.
+            </p>
+          )}
         </section>
+
+        {fineTuneLine && effectiveLineTime(fineTuneLine) !== null && (
+          <LineTimingEditor
+            key={fineTuneLine.id}
+            line={fineTuneLine}
+            lineIndex={fineTuneIndex}
+            bySyllable={state.granularity === "syllable" || hasSyllableTimes(fineTuneLine)}
+            nextLineTime={fineTuneNext}
+            duration={duration}
+            audio={decoded}
+            isPlaying={player.isPlaying}
+            toggle={toggle}
+            seek={seek}
+            playbackRate={player.playbackRate}
+            setPlaybackRate={player.setPlaybackRate}
+            dispatch={dispatch}
+            onClose={() => setFineTuneId(null)}
+          />
+        )}
       </div>
 
-      <div className="-mx-4 space-y-3 border-t px-4 py-3">
-        <div className="flex items-center gap-2">
-          <Button
-            size="lg"
-            className="h-12 min-w-0 flex-1 justify-start text-base"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={tap}
-            disabled={!isReady || isDone || isEditingText}
-          >
-            <kbd className="rounded border border-primary-foreground/30 px-1.5 font-mono text-xs">Enter</kbd>
-            <span className="truncate">{isEditingText ? "Primero pega la letra" : tapLabel}</span>
-          </Button>
-          <Button
-            size="lg"
-            variant="outline"
-            className="h-12"
+      <footer className="relative flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-border bg-black/25 px-5 py-3 sm:flex-nowrap">
+        <AudioControls
+          {...player}
+          currentTime={currentTime}
+          skipSeconds={SEEK_STEP}
+          peaks={peaks}
+          marks={marks}
+          className="w-full sm:w-auto sm:flex-1"
+        />
+        <div className="flex w-full items-center gap-2 sm:w-auto">
+          <SpeedButton rate={player.playbackRate} onChange={player.setPlaybackRate} disabled={!isReady} />
+          <button
+            type="button"
+            className="inline-flex size-10 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none disabled:opacity-30 [&_svg]:size-4"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => dispatch({ type: "undo" })}
             disabled={state.history.length === 0}
@@ -362,15 +454,52 @@ export function SongWorkspace() {
             title="Deshacer (⌫)"
           >
             <Undo2 />
-          </Button>
+          </button>
+          <button
+            type="button"
+            className="inline-flex h-10 min-w-0 flex-1 items-center justify-between gap-3 rounded-full border border-foreground/15 pr-2 pl-4 text-sm font-medium transition-colors hover:border-foreground/30 hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none disabled:opacity-40 sm:min-w-44 sm:flex-none"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={tap}
+            disabled={!isReady || isDone || isEditingText}
+            aria-label={isDone || isEditingText ? tapLabel : `${tapLabel}: ${nextWord?.text ?? nextLine?.text ?? ""}`}
+          >
+            <span className="truncate">{tapLabel}</span>
+            <kbd className="rounded-md border border-foreground/15 px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground">
+              Enter
+            </kbd>
+          </button>
         </div>
-        <AudioControls {...player} currentTime={currentTime} skipSeconds={SEEK_STEP} />
-        <p className="text-center text-xs text-muted-foreground max-sm:hidden">
-          Espacio: play/pausa · Enter: marcar · ⌫: deshacer · ← →: ±{SEEK_STEP} s · Clic en una línea para
-          volver a marcarla
-        </p>
-      </div>
+      </footer>
     </main>
+  );
+}
+
+/** Resplandor del color de la canción detrás de todo. */
+function Glow() {
+  return (
+    <div
+      aria-hidden
+      className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_60%_55%_at_70%_30%,var(--song-glow),transparent_70%)]"
+    />
+  );
+}
+
+/** Pestaña de texto con subrayado: para elegir entre dos o tres vistas sin cajas. */
+function Tab({ selected, onSelect, children }: { selected: boolean; onSelect: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onSelect}
+      className={cn(
+        "relative pb-1.5 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none",
+        "after:absolute after:inset-x-0 after:bottom-0 after:h-px after:transition-colors",
+        selected ? "text-foreground after:bg-foreground" : "text-muted-foreground after:bg-transparent hover:text-foreground",
+      )}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -396,4 +525,26 @@ function findPlayingIndex(lines: readonly EditorLine[], time: number): number {
     }
   });
   return best;
+}
+
+/**
+ * Vista previa = lo marcado (en orden de tiempo) con cada verso sin marcar en su sitio: justo después
+ * del último verso marcado que lo precede en la letra. Conservan su id para resaltar el siguiente.
+ */
+function withPendingLines(synced: readonly LrcLine[], lines: readonly EditorLine[], pendingTime: number): LrcLine[] {
+  const pendingAfter = new Map<string | null, LrcLine[]>();
+  let previous: string | null = null;
+  for (const line of lines) {
+    if (effectiveLineTime(line) !== null) {
+      previous = line.id;
+      continue;
+    }
+    const group = pendingAfter.get(previous) ?? [];
+    group.push({ id: line.id, time: pendingTime, text: line.text });
+    pendingAfter.set(previous, group);
+  }
+  return [
+    ...(pendingAfter.get(null) ?? []),
+    ...synced.flatMap((line) => [line, ...(pendingAfter.get(line.id) ?? [])]),
+  ];
 }

@@ -21,8 +21,8 @@ interface LyricsViewProps {
   currentTime: number;
   /** Salta al inicio de una línea. Debe ser estable (useCallback) para que el `memo` de las líneas funcione. */
   onSeek: (seconds: number) => void;
-  /** Color de fondo (p. ej. `songBackground(...)`). Con él, la letra usa la paleta clara sobre color. */
-  background?: string;
+  /** Lo siguiente que se va a marcar (línea y fragmento, o -1 para la línea entera), para resaltarlo. */
+  cursor?: { lineId: string; fragment: number };
   className?: string;
 }
 
@@ -30,7 +30,7 @@ interface LyricsViewProps {
  * Letra con la línea activa resaltada (palabra a palabra si el LRC es mejorado) y autoscroll.
  * Se re-renderiza a cada frame, pero cada `LyricLine` está memoizada y solo la activa cambia.
  */
-export function LyricsView({ lines, activeIndex, currentTime, onSeek, background, className }: LyricsViewProps) {
+export function LyricsView({ lines, activeIndex, currentTime, onSeek, cursor, className }: LyricsViewProps) {
   const containerRef = useRef<HTMLOListElement>(null);
   const lineRefs = useRef<Array<HTMLLIElement | null>>([]);
   const [isFollowing, setIsFollowing] = useState(true);
@@ -103,20 +103,17 @@ export function LyricsView({ lines, activeIndex, currentTime, onSeek, background
 
   return (
     <div
-      data-tinted={background ? "" : undefined}
-      style={{ backgroundColor: background }}
       className={cn(
-        "relative min-h-0 transition-colors duration-700",
-        // Paleta por defecto (sobre el fondo de la app) y paleta sobre color, estilo Spotify.
-        "[--lyric-active:var(--foreground)] [--lyric-past:color-mix(in_oklch,var(--foreground)_45%,transparent)] [--lyric-future:color-mix(in_oklch,var(--foreground)_25%,transparent)]",
-        "data-tinted:[--lyric-active:#fff] data-tinted:[--lyric-past:rgb(255_255_255/0.7)] data-tinted:[--lyric-future:rgb(0_0_0/0.55)]",
+        "relative min-h-0",
+        // Lo cantado en blanco (la palabra actual, subrayada), el resto del verso activo a medias, lo demás en grises.
+        "[--lyric-active:#f5f5f3] [--lyric-upcoming:rgb(245_245_243/0.5)] [--lyric-past:rgb(245_245_243/0.3)] [--lyric-future:rgb(245_245_243/0.17)] [--lyric-mark:var(--song-accent,#f5f5f3)]",
         className,
       )}
     >
       <ol
         ref={containerRef}
         aria-label="Letra"
-        className="relative h-full space-y-2 overflow-x-hidden overflow-y-auto px-6 pt-[12dvh] pb-[50dvh] [mask-image:linear-gradient(to_bottom,transparent,#000_8%,#000_85%,transparent)] [scrollbar-width:none]"
+        className="relative h-full space-y-3 overflow-x-hidden overflow-y-auto pr-1 pl-6 pt-[12dvh] pb-[50dvh] [mask-image:linear-gradient(to_bottom,transparent,#000_10%,#000_80%,transparent)] [scrollbar-width:none]"
       >
         {lines.map((line, index) => {
           const status = index === activeIndex ? "active" : index < activeIndex ? "past" : "future";
@@ -128,6 +125,7 @@ export function LyricsView({ lines, activeIndex, currentTime, onSeek, background
                 time={status === "active" && line.words ? currentTime : 0}
                 nextLineTime={lines[index + 1]?.time}
                 onSelect={selectLine}
+                cursorFragment={cursor?.lineId === line.id ? cursor.fragment : undefined}
               />
             </li>
           );
@@ -138,7 +136,7 @@ export function LyricsView({ lines, activeIndex, currentTime, onSeek, background
         <Button
           size="sm"
           variant="secondary"
-          className="absolute bottom-3 left-1/2 -translate-x-1/2 shadow-md"
+          className="absolute bottom-4 left-1 rounded-full"
           onClick={resumeFollowing}
         >
           <LocateFixed />

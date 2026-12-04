@@ -7,6 +7,11 @@ export interface LrcWord {
   text: string;
   /** Inicio del fragmento, en segundos (ya con `offset` aplicado). */
   time: number;
+  /**
+   * Fin propio, si se ajustó a mano (p. ej. una sílaba final que no debe alargarse). Sin él, el
+   * fragmento dura hasta que empieza el siguiente. En `.lrc` solo se conserva el del último (`endTime`).
+   */
+  end?: number;
 }
 
 /** Una línea de letra con su marca de tiempo, en segundos. */

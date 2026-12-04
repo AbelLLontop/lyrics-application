@@ -1,4 +1,4 @@
-/** Tonos (OKLCH) que funcionan bien con texto blanco encima; se evitan amarillos y verdes apagados. */
+/** Tonos (OKLCH) que dan acentos y resplandores agradables; se evitan amarillos y verdes apagados. */
 const HUES = [20, 45, 150, 175, 205, 235, 265, 290, 320, 350] as const;
 const DEFAULT_HUE = 265;
 
@@ -18,7 +18,12 @@ export function songHue(seed: string): number {
   return key ? HUES[hash(key) % HUES.length] : DEFAULT_HUE;
 }
 
-/** Fondo para la vista de letra: oscuro para que el texto blanco tenga contraste ≥ 4.5:1. */
-export function songBackground(seed: string): string {
-  return `oklch(0.42 0.12 ${songHue(seed)})`;
+/** Color de acento de la canción: claro, para puntos y detalles sobre el fondo casi negro. */
+export function songAccent(seed: string): string {
+  return `oklch(0.8 0.1 ${songHue(seed)})`;
+}
+
+/** Resplandor de fondo de la canción: muy translúcido, para que la letra siga mandando. */
+export function songGlow(seed: string): string {
+  return `oklch(0.55 0.16 ${songHue(seed)} / 0.16)`;
 }

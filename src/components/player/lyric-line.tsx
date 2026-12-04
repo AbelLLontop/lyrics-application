@@ -19,12 +19,45 @@ interface LyricLineProps {
   /** Inicio de la línea siguiente: limita la duración de la última palabra. */
   nextLineTime?: number;
   onSelect: (time: number) => void;
+  /**
+   * Lo siguiente que se va a marcar, si está en esta línea: índice del fragmento (palabra o sílaba),
+   * o -1 para la línea entera. Se resalta igual que en la lista de marcado.
+   */
+  cursorFragment?: number;
 }
 
-/** Colores: variables CSS `--lyric-active`, `--lyric-past` y `--lyric-future` (las define `LyricsView`). */
-export const LyricLine = memo(function LyricLine({ line, status, time, nextLineTime, onSelect }: LyricLineProps) {
+/** Resaltado de "lo siguiente a marcar": un fondo suave que no mueve el texto. */
+const CURSOR_BOX =
+  "rounded-[0.15em] bg-foreground/8 box-decoration-clone";
+
+/**
+ * Colores: variables CSS `--lyric-active`, `--lyric-upcoming`, `--lyric-past`, `--lyric-future` y
+ * `--lyric-mark` (las define `LyricsView`). El verso que suena se enciende entero (`--lyric-upcoming`)
+ * y, si tiene tiempos por palabra, cada palabra se pinta de `--lyric-active` en cuanto empieza a
+ * cantarse (si se marcó por sílabas, cada sílaba se llena mientras dura); la palabra que suena lleva
+ * además una raya de `--lyric-mark` debajo.
+ */
+export const LyricLine = memo(function LyricLine({
+  line,
+  status,
+  time,
+  nextLineTime,
+  onSelect,
+  cursorFragment,
+}: LyricLineProps) {
   const spans = useMemo(() => getWordSpans(line, nextLineTime), [line, nextLineTime]);
   const isKaraoke = status === "active" && spans.length > 0;
+  // Por fragmentos si suena con karaoke o si lo siguiente a marcar es un fragmento de esta línea.
+  const byFragment = isKaraoke || (cursorFragment !== undefined && cursorFragment >= 0 && spans.length > 0);
+  const progress = isKaraoke ? spans.map((span) => wordProgress(span, time)) : [];
+  // El fragmento que suena: el último que ya empezó, mientras no haya terminado.
+  const lastStarted = progress.findLastIndex((p) => p > 0);
+  const current = lastStarted !== -1 && progress[lastStarted] < 1 ? lastStarted : -1;
+  // Los fragmentos son palabras o sílabas; una palabra acaba en el fragmento que termina en espacio.
+  const words = useMemo(() => groupIntoWords(spans.map((span) => span.text)), [spans]);
+  // Verso marcado por sílabas (alguna palabra tiene varias): entonces todas se llenan mientras duran,
+  // también las de una sola sílaba ("del"), que duran hasta que empieza la siguiente.
+  const bySyllable = words.some(({ first, last }) => last > first);
 
   return (
     <button
@@ -34,42 +67,95 @@ export const LyricLine = memo(function LyricLine({ line, status, time, nextLineT
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => onSelect(line.time)}
       className={cn(
-        "w-full origin-left rounded-md py-1 text-left text-2xl leading-snug font-bold tracking-tight sm:text-3xl",
-        "transition-[color,scale] duration-300 motion-reduce:transition-none",
-        "hover:text-(--lyric-active) focus-visible:ring-2 focus-visible:ring-(--lyric-active) focus-visible:outline-none",
-        status === "active" && "scale-[1.03] text-(--lyric-active) motion-reduce:scale-100",
+        "relative w-full rounded-md py-1.5 text-left text-3xl leading-[1.12] font-extrabold tracking-[-0.03em] text-balance sm:text-[2.6rem]",
+        "transition-colors duration-500 ease-out motion-reduce:transition-none",
+        "hover:text-(--lyric-upcoming) focus-visible:ring-2 focus-visible:ring-(--lyric-active)/40 focus-visible:outline-none",
+        status === "active" && (isKaraoke ? "text-(--lyric-upcoming)" : "text-(--lyric-active)"),
         status === "past" && "text-(--lyric-past)",
         status === "future" && "text-(--lyric-future)",
       )}
     >
       {!line.text ? (
         <span aria-label="Instrumental">♪</span>
-      ) : isKaraoke ? (
+      ) : byFragment ? (
         // El texto accesible es la línea entera; los fragmentos solo pintan el progreso.
         <span aria-label={line.text}>
-          {spans.map((span, i) => (
-            <KaraokeWord key={i} text={span.text} progress={wordProgress(span, time)} />
-          ))}
+          {words.map(({ first, last }) => {
+            const isCurrent = current >= first && current <= last;
+            const lastText = spans[last].text;
+            const trailing = lastText.slice(lastText.trimEnd().length);
+            return (
+              <span key={first} aria-hidden>
+                {/* La raya es un elemento aparte, no `underline`: el relleno por sílaba (`bg-clip-text`)
+                    también pintaría el subrayado. */}
+                <span className="relative">
+                  <span
+                    className={cn(
+                      "absolute inset-x-0 -bottom-[0.06em] h-[3px] rounded-full bg-(--lyric-mark) transition-opacity duration-200 motion-reduce:transition-none",
+                      isCurrent ? "opacity-100" : "opacity-0",
+                    )}
+                  />
+                  {spans.slice(first, last + 1).map((span, k) => {
+                    const i = first + k;
+                    const text = i === last ? span.text.trimEnd() : span.text;
+                    const fill = progress[i] ?? 0;
+                    // Por sílabas, cada una se llena de izquierda a derecha mientras dura; marcado por
+                    // palabras, cada palabra se pinta de golpe al empezar.
+                    const fragment =
+                      isKaraoke && bySyllable ? (
+                        <span
+                          className="bg-clip-text text-transparent"
+                          style={{
+                            backgroundImage: `linear-gradient(90deg, var(--lyric-active) ${fill * 100}%, var(--lyric-upcoming) ${fill * 100}%)`,
+                          }}
+                        >
+                          {text}
+                        </span>
+                      ) : (
+                        <span
+                          className={cn(
+                            "transition-colors duration-200 ease-out motion-reduce:transition-none",
+                            fill > 0 && "text-(--lyric-active)",
+                          )}
+                        >
+                          {text}
+                        </span>
+                      );
+                    return (
+                      <span key={i} className={cn(i === cursorFragment && CURSOR_BOX)}>
+                        {fragment}
+                      </span>
+                    );
+                  })}
+                </span>
+                {trailing}
+              </span>
+            );
+          })}
         </span>
       ) : (
         line.text
+      )}
+      {/* Verso entero siguiente a marcar: un punto discreto a la izquierda, como en la lista. */}
+      {cursorFragment === -1 && (
+        <span
+          aria-hidden
+          className="absolute top-[calc(0.375rem+0.56em)] -left-4 size-2 -translate-y-1/2 rounded-full bg-(--lyric-mark)"
+        />
       )}
     </button>
   );
 });
 
-/** Palabra que se "llena" de izquierda a derecha según `progress` (0–1). */
-function KaraokeWord({ text, progress }: { text: string; progress: number }) {
-  const pct = `${(progress * 100).toFixed(1)}%`;
-  return (
-    <span
-      aria-hidden
-      className="bg-clip-text text-transparent"
-      style={{
-        backgroundImage: `linear-gradient(90deg, var(--lyric-active) ${pct}, var(--lyric-future) ${pct})`,
-      }}
-    >
-      {text}
-    </span>
-  );
+/** Agrupa fragmentos en palabras: cada palabra va del primero al que termina en espacio (o al último). */
+function groupIntoWords(texts: readonly string[]): Array<{ first: number; last: number }> {
+  const groups: Array<{ first: number; last: number }> = [];
+  let first = 0;
+  texts.forEach((text, i) => {
+    if (/\s$/.test(text) || i === texts.length - 1) {
+      groups.push({ first, last: i });
+      first = i + 1;
+    }
+  });
+  return groups;
 }

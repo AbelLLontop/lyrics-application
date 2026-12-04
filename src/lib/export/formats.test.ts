@@ -77,6 +77,39 @@ describe("formatos", () => {
     expect(json.lines[1].words).toBeUndefined();
   });
 
+  it("palabras marcadas por sílabas: VTT con marca por sílaba y JSON con sílabas", () => {
+    const bySyllable: LrcDocument = {
+      metadata: {},
+      lines: [
+        {
+          id: "s",
+          time: 1,
+          text: "quiereen mar",
+          words: [
+            { text: "quie", time: 1 },
+            { text: "reen ", time: 1.5 },
+            { text: "mar", time: 2 },
+          ],
+          endTime: 3,
+        },
+      ],
+    };
+    expect(toVtt(bySyllable)).toBe("WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nquie<00:00:01.500>reen <00:00:02.000>mar\n");
+    const json = JSON.parse(toJson(bySyllable));
+    expect(json.lines[0].words).toEqual([
+      {
+        start: 1,
+        end: 2,
+        text: "quiereen",
+        syllables: [
+          { start: 1, end: 1.5, text: "quie" },
+          { start: 1.5, end: 2, text: "reen" },
+        ],
+      },
+      { start: 2, end: 3, text: "mar" },
+    ]);
+  });
+
   it("exportDocument elige el formato", () => {
     expect(exportDocument("lrc", doc)).toContain("[00:01.00]<00:01.00>Hola <00:01.50>mundo");
     expect(exportDocument("srt", doc)).toBe(toSrt(doc));

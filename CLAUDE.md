@@ -28,7 +28,7 @@ del usuario (mp3, lrc) nunca salen de su máquina.
 1. Subir mp3 + lrc y reproducir ✓
 2. Sincronización: línea activa + autoscroll ✓
 3. Editor tap-to-sync con exportación a `.lrc` ✓
-4. Karaoke palabra por palabra con LRC mejorado (`<mm:ss.xx>` por palabra) ✓
+4. Karaoke palabra por palabra con LRC mejorado (`<mm:ss.xx>` por palabra o por sílaba) ✓
 5. Pulido visual ✓
 6. Pantalla única (marcar a la izquierda, vista previa a la derecha) y exportación LRC/SRT/VTT/JSON ✓
 
@@ -44,12 +44,13 @@ src/
     ui/                   # generado por shadcn: NO editar a mano (regenerar con `npx shadcn add`)
     song/                 # SongProvider: la canción compartida (audio, metadatos, marcas)
     workspace/            # la pantalla: SongWorkspace, LyricsInput, SyncLineList, ExportMenu
-    player/               # piezas de presentación: FileDropzone, AudioControls, LyricsView, LyricLine
-  hooks/                  # hooks de cliente reutilizables (useAudioPlayer, useKeyboardShortcuts)
+    player/               # piezas de presentación: FileDropzone, AudioControls, WaveformSeekBar, LyricsView, LyricLine
+  hooks/                  # hooks de cliente reutilizables (useAudioPlayer, useKeyboardShortcuts, useDecodedAudio)
   lib/
     lrc/                  # parser/serializador LRC y karaoke: TypeScript puro, sin React ni DOM
     editor/               # reducer de marcado tap-to-sync (puro, con tests)
     export/               # timeline (inicio/fin por línea y palabra) y formatos SRT/VTT/JSON
+    audio/                # picos de la forma de onda (puro, con tests)
     files.ts              # clasificar archivos y deducir título/artista del nombre
     download.ts
     format-time.ts
@@ -70,8 +71,10 @@ src/
 - **LRC**: `[offset:±ms]` se aplica en el parser (un offset positivo adelanta la letra). Las líneas
   se devuelven ordenadas por tiempo. Una línea con varias marcas (`[00:10.00][00:40.00]texto`)
   genera una entrada por marca.
-- **LRC mejorado**: `LrcLine.words` guarda fragmentos `{ text, time }` cuyo `text` incluye el espacio
-  final, de modo que `words.map(w => w.text).join("") === text`. Una marca al final de la línea es
+- **LRC mejorado**: `LrcLine.words` guarda fragmentos `{ text, time }` (palabras o sílabas) cuyo
+  `text` incluye el espacio final, de modo que `words.map(w => w.text).join("") === text`. Un
+  fragmento que no acaba en espacio es un trozo de palabra (sílaba): al exportar SRT/VTT/JSON y al
+  pintar el karaoke se agrupan en palabras así. Una marca al final de la línea es
   `endTime`. La duración de cada palabra para el karaoke se calcula en `lib/lrc/karaoke.ts`.
 - **Archivos locales**: `URL.createObjectURL` siempre con su `revokeObjectURL` en el cleanup del
   mismo efecto (ver `useAudioPlayer`). Leer texto con `file.text()`; aceptar BOM y saltos `\r\n`.
@@ -81,9 +84,27 @@ src/
   cambia a cada frame). Nunca dupliques ese estado en una pantalla.
 - **Audio**: `useAudioPlayer` (solo lo usa `SongProvider`). El tiempo se actualiza con
   `requestAnimationFrame` mientras suena; para un tap, lee el instante exacto con `getCurrentTime()`.
-- **Marcar por línea y por palabra no son dos trabajos**: marcar una línea marca su primera palabra,
-  y el modo palabra es un afinado que continúa desde lo primero sin marcar (`nextCursor`). Ningún
-  cambio de modo debe borrar ni ignorar lo ya marcado. "Deshacer" restaura el estado anterior (pila).
+- **Marcar por línea, palabra y sílaba no son tres trabajos**: marcar una línea marca su primera
+  palabra, y marcar una palabra, su primera sílaba (`EditorWord.syllables`, de `splitSyllables` en
+  `lib/editor/syllables.ts`). Los modos palabra y sílaba son afinados que empiezan en lo primero sin
+  marcar (`nextCursor`). Ningún cambio de
+  modo borra lo ya marcado. Después, cada tap avanza **siempre en orden** (palabra siguiente, luego la
+  línea siguiente) y sobrescribe lo que haya: volver a marcar un tramo nunca salta a otro sitio.
+  "Deshacer" restaura el estado anterior (pila). "Eliminar verso" quita la línea (también deshacible).
+- **Corregir la letra nunca borra el trabajo**: "Editar letra" muestra la corrección en vivo en la vista
+  previa y, al pulsar "Listo", la aplica con `editText` (`mergeLines`): los versos iguales se conservan, los
+  cambiados conservan su tiempo y el de las palabras que siguen ahí, y los nuevos quedan sin marcar (un
+  solo paso de deshacer). Un verso suelto se corrige en la propia lista (lápiz o doble clic → `editLine`).
+- **Pasajes rápidos**: velocidad 1× / 0,75× / 0,5× (`SpeedButton`, tono conservado; los taps guardan el tiempo
+  real de la canción). Y "Afinar con la onda" (`LineTimingEditor`): el tramo de un verso ampliado, con una
+  marca arrastrable por palabra o sílaba (`setFragmentTime`, un paso de deshacer cada una). La geometría
+  (tramo, marcas, límites de arrastre) es pura, en `lib/editor/fine-tune.ts`.
+- **Cuánto dura una sílaba**: por defecto, hasta lo siguiente marcado (la última del verso, como mucho
+  `LAST_WORD_MAX_SECONDS`). Se puede fijar a mano estirando su franja en la onda: `EditorSyllable.end`
+  (en modo palabra, el de su última sílaba) → `LrcWord.end`, que respetan el karaoke y SRT/VTT/JSON. En
+  `.lrc` solo cabe el fin del último fragmento (la marca final del verso, `endTime`).
+- **Anotaciones de sección**: los renglones enteros entre corchetes (`[Verse 1 - 16 bars]`) no se cantan
+  y se quitan al pegar la letra (`isSectionNote`).
 - **Exportar**: todo formato sale de `LrcDocument` vía `lib/export` (`exportDocument`). Cada línea acaba
   donde empieza la siguiente; las pausas (líneas vacías) no generan subtítulo; la última dura
   `LAST_LINE_SECONDS` como mucho hasta el final del audio.
@@ -95,9 +116,27 @@ src/
   de texto del editor).
 - **Estilos**: utilidades de Tailwind + tokens de shadcn (`bg-background`, `text-muted-foreground`…).
   Combinar clases con `cn()`. Nada de CSS suelto salvo en `globals.css`.
-- **Colores de la letra**: `LyricLine` usa las variables `--lyric-active`, `--lyric-past` y
-  `--lyric-future`, que define `LyricsView` (paleta normal o, con `background`, la paleta sobre el
-  color de la canción de `songBackground()`). Animaciones con `motion-reduce:` para quien las desactive.
+- **Identidad visual (sobria, no "plantilla shadcn")**: casi negro neutro (`#0f0f11`), una sola familia
+  (Schibsted Grotesk: extrabold para la letra, normal para la interfaz) y la letra como protagonista.
+  Sin tarjetas ni cajas con borde para estructurar: espacio, tamaño y gris. El color de la canción
+  (`songAccent`/`songGlow` de `lib/song-color.ts`, en `--song-accent`/`--song-glow`) solo aparece como
+  resplandor de fondo y en detalles (siguiente a marcar, marcas en la onda). Acción principal = píldora
+  clara (`pillButton`); secundarias = texto (`textButton`), en `workspace/button-styles.ts`. Nada de
+  monoespaciada: los tiempos usan `tabular-nums` (solo en tiempos: en esta fuente también ensancha la
+  puntuación).
+- **Colores de la letra**: `LyricLine` usa `--lyric-active`, `--lyric-upcoming`, `--lyric-past` y
+  `--lyric-future` (las define `LyricsView`). El verso que suena se enciende entero a medias y cada
+  palabra se pinta de blanco al empezar a cantarse; si se marcó por sílabas, cada sílaba se llena de
+  izquierda a derecha mientras dura. La palabra que suena lleva una raya
+  `--lyric-mark` (color de la canción) debajo. Mientras se marca, la vista previa usa `toPreviewLines`
+  (lo sin marcar queda en `PENDING_TIME`, no se une a lo anterior como al exportar, y lo anterior acaba
+  como si fuera lo último). Dos señales distintas, siempre iguales en la lista y en la vista previa:
+  el **resaltado** (fondo suave) es lo siguiente que marca Enter; la **raya de color** es lo que suena.
+  Animaciones con `motion-reduce:`.
+- **`decoration-*` y `cn()`**: tailwind-merge confunde color y grosor de `decoration-(--var)`; usa
+  propiedades explícitas (`[text-decoration-color:var(--x)]`, `[text-decoration-thickness:2px]`).
+- **Forma de onda**: `useDecodedAudio` decodifica el audio en el navegador; `computePeaks` (`lib/audio`) lo
+  resume en barras. La barra de posición es la propia onda (`WaveformSeekBar`, `role="slider"`).
 - **Atajos**: siempre con `useKeyboardShortcuts` (ignora campos de texto y sliders). Espacio = play/pausa;
   en el editor, Enter = marcar, ⌫ = deshacer, ← → = ±3 s. Los botones que no deben quedarse con el foco
   hacen `preventDefault` en `onMouseDown`.

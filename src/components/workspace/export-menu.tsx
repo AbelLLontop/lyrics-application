@@ -1,14 +1,14 @@
 "use client";
 
-import { ChevronDown, Download } from "lucide-react";
+import { Download } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { pillButton } from "@/components/workspace/button-styles";
 import { downloadTextFile, safeFileName } from "@/lib/download";
 import { EXPORT_FORMATS, exportDocument } from "@/lib/export/formats";
 import type { LrcDocument } from "@/lib/lrc/types";
@@ -33,15 +33,14 @@ export function ExportMenu({ document, duration, audioName }: ExportMenuProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={
-          <Button disabled={disabled} title={disabled ? "Marca al menos una línea para descargar" : undefined}>
-            <Download />
-            Descargar
-            <ChevronDown className="opacity-70" />
-          </Button>
-        }
-      />
-      <DropdownMenuContent align="end" className="w-80">
+        disabled={disabled}
+        title={disabled ? "Marca al menos un verso para descargar" : undefined}
+        className={pillButton}
+      >
+        <Download />
+        Descargar
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" sideOffset={8} className="w-80 p-1.5">
         {EXPORT_FORMATS.map((info) => (
           <DropdownMenuItem
             key={info.format}
@@ -55,7 +54,7 @@ export function ExportMenu({ document, duration, audioName }: ExportMenuProps) {
             }
           >
             <span className="font-medium">
-              {info.label} <span className="font-mono text-xs text-muted-foreground">.{info.extension}</span>
+              {info.label} <span className="text-xs font-normal text-muted-foreground">.{info.extension}</span>
             </span>
             <span className="text-xs whitespace-normal text-muted-foreground">{info.description}</span>
           </DropdownMenuItem>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getWordSpans, LAST_WORD_MAX_SECONDS, wordProgress } from "./karaoke";
+import { getWordSpans, LAST_WORD_MAX_SECONDS, PENDING_TIME, wordProgress } from "./karaoke";
 import type { LrcLine } from "./types";
 
 const line: LrcLine = {
@@ -27,6 +27,21 @@ describe("getWordSpans", () => {
     expect(getWordSpans(line)[1].end).toBe(1.5 + LAST_WORD_MAX_SECONDS);
   });
 
+  it("si lo siguiente está pendiente, el fragmento acaba como si fuera el último", () => {
+    const line = {
+      id: "p",
+      time: 1,
+      text: "nombre de",
+      words: [
+        { text: "nom", time: 1 },
+        { text: "bre ", time: 1.4 },
+        { text: "de", time: PENDING_TIME },
+      ],
+    };
+    expect(getWordSpans(line, 20)[1].end).toBe(1.4 + LAST_WORD_MAX_SECONDS);
+    expect(getWordSpans(line, 1.6)[1].end).toBe(1.6);
+  });
+
   it("devuelve [] para líneas sin palabras", () => {
     expect(getWordSpans({ id: "b", time: 0, text: "x" })).toEqual([]);
   });
@@ -43,5 +58,20 @@ describe("wordProgress", () => {
   it("tolera intervalos vacíos", () => {
     expect(wordProgress({ text: "x", start: 1, end: 1 }, 1)).toBe(0);
     expect(wordProgress({ text: "x", start: 1, end: 1 }, 1.01)).toBe(1);
+  });
+});
+
+describe("fin ajustado a mano", () => {
+  it("una sílaba con `end` acaba ahí y no se alarga hasta la siguiente", () => {
+    const line = { id: "l", time: 1, text: "cami no", words: [{ text: "cami ", time: 1, end: 1.4 }, { text: "no", time: 3 }] };
+    expect(getWordSpans(line).map((s) => [s.start, s.end])).toEqual([
+      [1, 1.4],
+      [3, 4.5],
+    ]);
+  });
+
+  it("nunca pasa del comienzo del siguiente y se ignora si es anterior al inicio", () => {
+    const line = { id: "l", time: 1, text: "a b", words: [{ text: "a ", time: 1, end: 5 }, { text: "b", time: 2, end: 0.5 }] };
+    expect(getWordSpans(line, 10).map((s) => s.end)).toEqual([2, 3.5]);
   });
 });

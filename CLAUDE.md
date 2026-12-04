@@ -55,6 +55,7 @@ src/
     download.ts
     format-time.ts
     utils.ts              # `cn()` de shadcn
+docs/screenshots/         # capturas del README (con audio y letra de demostración, sin derechos de terceros)
 ```
 
 ## Convenciones

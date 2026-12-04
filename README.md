@@ -1,36 +1,140 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Letras sincronizadas
 
-## Getting Started
+Sincroniza la letra de una canción con su audio —por versos, por palabras o **sílaba a sílaba**— y
+descárgala en **LRC, SRT, VTT o JSON** para reproductores de música, editores de vídeo o generadores
+de videoclips.
 
-First, run the development server:
+Todo ocurre en tu navegador: no hay servidor, ni cuentas, ni subidas. Tus archivos nunca salen de tu
+equipo.
+
+![Marcando sílaba a sílaba con la vista previa en vivo](docs/screenshots/03-marcar.png)
+
+## Qué hace
+
+- **Marca mientras suena.** Pulsa <kbd>Enter</kbd> justo cuando empieza cada verso, palabra o sílaba.
+  Lo resaltado es siempre lo siguiente a marcar; la raya de color sigue a la música.
+- **Tres niveles de detalle, un solo trabajo.** Empieza por versos y afina después por palabras o
+  sílabas: cambiar de modo nunca borra lo marcado. La separación en sílabas está pensada para el
+  español (diptongos, hiatos, «qu», «gue/gui», vocales alargadas como «quiereeee»).
+- **Vista previa tipo karaoke en vivo.** El verso que suena se ilumina y cada sílaba se va llenando
+  mientras dura.
+- **Afinar con la forma de onda.** Abre cualquier verso ampliado sobre su onda, arrastra cada sílaba
+  al punto exacto donde empieza y estira su franja para fijar cuánto dura.
+- **Pasajes rápidos.** Reproduce a 0,75× o 0,5× sin cambiar el tono; los tiempos se guardan en la
+  velocidad real de la canción.
+- **Corrige la letra sin perder nada.** Al editar el texto, los versos y palabras que no cambian
+  conservan sus marcas. Todo se puede deshacer.
+- **Importa y exporta.** Carga un `.lrc` existente (también LRC mejorado, con tiempos por palabra) y
+  descárgalo en el formato que necesites.
+
+## Capturas
+
+| Pega la letra | Afina con la onda |
+| --- | --- |
+| ![Pegar la letra con la vista previa a la derecha](docs/screenshots/02-letra.png) | ![Panel para afinar un verso sobre su forma de onda](docs/screenshots/04-afinar.png) |
+
+| Descarga en cuatro formatos | Inicio |
+| --- | --- |
+| ![Menú de descarga: LRC, SRT, WebVTT y JSON](docs/screenshots/05-descargar.png) | ![Pantalla de inicio](docs/screenshots/01-inicio.png) |
+
+<p align="center">
+  <img src="docs/screenshots/06-movil.png" alt="Vista previa en el móvil" width="300">
+</p>
+
+## Formatos de salida
+
+| Formato | Para qué | Detalle |
+| --- | --- | --- |
+| **LRC** `.lrc` | Reproductores de música y apps de letras | LRC mejorado (`<mm:ss.xx>`) si marcaste palabras o sílabas |
+| **SRT** `.srt` | Premiere, DaVinci Resolve, CapCut, YouTube | Un subtítulo por verso |
+| **WebVTT** `.vtt` | Subtítulos para la web | Con karaoke por palabra y sílaba |
+| **JSON** `.json` | Scripts y modelos que generan vídeo | Inicio y fin de cada verso, palabra y sílaba |
+
+## Atajos de teclado
+
+| Tecla | Acción |
+| --- | --- |
+| <kbd>Espacio</kbd> | Reproducir / pausar |
+| <kbd>Enter</kbd> | Marcar lo resaltado |
+| <kbd>⌫</kbd> | Deshacer |
+| <kbd>←</kbd> <kbd>→</kbd> | Retroceder / avanzar 3 s |
+| <kbd>←</kbd> <kbd>→</kbd> sobre una marca de la onda | Moverla 0,01 s (con <kbd>Mayús</kbd>, 0,1 s) |
+
+## Cómo usarla
+
+1. **Sube la canción** (MP3, WAV o M4A). El título y el artista se deducen del nombre del archivo
+   (`Artista - Título.mp3`). Si ya tienes un `.lrc`, súbelo a la vez.
+2. **Pega la letra**, un verso por línea. Una línea en blanco marca una pausa instrumental; las
+   anotaciones entre corchetes (`[Coro]`) se quitan solas.
+3. **Marca** con <kbd>Enter</kbd> mientras suena. Empieza por versos y, si quieres karaoke, cambia a
+   palabras o sílabas.
+4. **Afina** lo que haga falta: clic en una palabra para volver a marcar desde ahí, o el icono de onda
+   de un verso para ajustarlo con el ratón.
+5. **Descarga** en el formato que necesites.
+
+> El trabajo vive en memoria: si recargas la página se pierde (la app avisa antes). Lo que se
+> conserva es el archivo que descargas, que puedes volver a cargar para seguir.
+
+## Desarrollo
+
+Requisitos: **Node.js 20.9 o superior** (recomendado 22).
 
 ```bash
+git clone https://github.com/<tu-usuario>/lyrics-application.git
+cd lyrics-application
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Abre <http://localhost:3000>.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Comando | Qué hace |
+| --- | --- |
+| `npm run dev` | Servidor de desarrollo |
+| `npm run build` | Build de producción |
+| `npm start` | Sirve el build |
+| `npm run lint` | ESLint |
+| `npm test` | Tests (Vitest) |
+| `npx tsc --noEmit` | Chequeo de tipos |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Como no hay backend, el build se puede publicar en cualquier hosting que sirva Next.js (Vercel,
+Netlify, un contenedor con `npm start`…).
 
-## Learn More
+### Stack
 
-To learn more about Next.js, take a look at the following resources:
+- [Next.js 16](https://nextjs.org) (App Router) + React 19 + TypeScript estricto
+- [Tailwind CSS v4](https://tailwindcss.com) y primitivas de [shadcn/ui](https://ui.shadcn.com) sobre
+  [Base UI](https://base-ui.com), iconos de [Lucide](https://lucide.dev)
+- [Vitest](https://vitest.dev) para la lógica pura
+- Web Audio API (`decodeAudioData`) para la forma de onda, todo en el navegador
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### Estructura
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```
+src/
+  app/              una sola ruta `/`
+  components/
+    workspace/      la pantalla: lista de marcado, panel de la onda, edición de letra, descarga
+    player/         piezas de presentación: reproductor, forma de onda, karaoke
+    song/           SongProvider: la canción compartida (audio, letra y marcas)
+    ui/             componentes generados por shadcn
+  hooks/            audio, atajos de teclado, decodificación
+  lib/
+    lrc/            parser y serializador LRC, tiempos del karaoke
+    editor/         reducer de marcado, sílabas, edición y afinado (puro, con tests)
+    export/         línea de tiempo y formatos SRT/VTT/JSON
+    audio/          picos de la forma de onda
+docs/screenshots/   capturas de este README
+```
 
-## Deploy on Vercel
+La lógica (parseo, marcado, sílabas, exportación) es TypeScript puro en `src/lib`, sin React ni DOM, y
+tiene tests al lado de cada archivo. Las convenciones del proyecto están en [`CLAUDE.md`](CLAUDE.md).
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Contribuir
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+¡Las contribuciones son bienvenidas! Lee [`CONTRIBUTING.md`](CONTRIBUTING.md) antes de abrir un pull
+request.
+
+## Licencia
+
+[MIT](LICENSE)

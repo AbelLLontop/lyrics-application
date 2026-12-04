@@ -2,6 +2,11 @@
   "name": "lyrics-application",
   "version": "0.1.0",
   "private": true,
+  "description": "Sincroniza la letra de una canción con su audio (por versos, palabras o sílabas) y descárgala en LRC, SRT, VTT o JSON. Todo en el navegador.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.9.0"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",

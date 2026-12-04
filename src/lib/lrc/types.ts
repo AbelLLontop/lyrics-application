@@ -1,3 +1,14 @@
+/**
+ * Fragmento con tiempo propio dentro de una línea (LRC mejorado: `<mm:ss.xx>`).
+ * Suele ser una palabra con su espacio final, pero puede ser una sílaba.
+ */
+export interface LrcWord {
+  /** Texto tal como se muestra, incluidos los espacios que lo separan del siguiente. */
+  text: string;
+  /** Inicio del fragmento, en segundos (ya con `offset` aplicado). */
+  time: number;
+}
+
 /** Una línea de letra con su marca de tiempo, en segundos. */
 export interface LrcLine {
   /** Identificador estable para usar como `key` en React. */
@@ -6,6 +17,10 @@ export interface LrcLine {
   time: number;
   /** Texto de la línea sin marcas de tiempo. Puede ser "" (pausa instrumental). */
   text: string;
+  /** Tiempos por palabra (LRC mejorado). Si existe, `words.map(w => w.text).join("") === text`. */
+  words?: LrcWord[];
+  /** Fin de la última palabra, si el archivo lo indica con una marca final (`…palabra <mm:ss.xx>`). */
+  endTime?: number;
 }
 
 export interface LrcMetadata {

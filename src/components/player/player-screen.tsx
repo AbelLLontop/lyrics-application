@@ -84,6 +84,7 @@ export function PlayerScreen() {
                 <LyricsView
                   lines={lyrics.doc.lines}
                   activeIndex={activeIndex}
+                  currentTime={currentTime}
                   onSeek={seek}
                   className="h-full"
                 />

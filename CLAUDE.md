@@ -25,9 +25,9 @@ del usuario (mp3, lrc) nunca salen de su máquina.
 
 1. Subir mp3 + lrc y reproducir ✓
 2. Sincronización: línea activa + autoscroll ✓
-3. Editor tap-to-sync con exportación a `.lrc` (ruta `/editor`) ← **actual**
-4. Karaoke palabra por palabra con LRC mejorado (`<mm:ss.xx>` por palabra)
-5. Pulido visual
+3. Editor tap-to-sync con exportación a `.lrc` (ruta `/editor`) ✓
+4. Karaoke palabra por palabra con LRC mejorado (`<mm:ss.xx>` por palabra) ✓
+5. Pulido visual ← **actual**
 
 No adelantes trabajo de fases futuras salvo que se pida; sí deja los tipos y nombres preparados
 para no tener que renombrar después.
@@ -63,6 +63,9 @@ src/
 - **LRC**: `[offset:±ms]` se aplica en el parser (un offset positivo adelanta la letra). Las líneas
   se devuelven ordenadas por tiempo. Una línea con varias marcas (`[00:10.00][00:40.00]texto`)
   genera una entrada por marca.
+- **LRC mejorado**: `LrcLine.words` guarda fragmentos `{ text, time }` cuyo `text` incluye el espacio
+  final, de modo que `words.map(w => w.text).join("") === text`. Una marca al final de la línea es
+  `endTime`. La duración de cada palabra para el karaoke se calcula en `lib/lrc/karaoke.ts`.
 - **Archivos locales**: `URL.createObjectURL` siempre con su `revokeObjectURL` en el cleanup del
   mismo efecto (ver `useAudioPlayer`). Leer texto con `file.text()`; aceptar BOM y saltos `\r\n`.
 - **Audio**: un único `<audio>` controlado por `useAudioPlayer`. El tiempo actual se actualiza con

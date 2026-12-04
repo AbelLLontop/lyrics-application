@@ -45,3 +45,29 @@ describe("serializeLrc", () => {
     ]);
   });
 });
+
+describe("serializeLrc con tiempos por palabra", () => {
+  it("escribe marcas <mm:ss.xx> y la marca final, y hace ida y vuelta", () => {
+    const doc = {
+      metadata: {},
+      lines: [
+        {
+          id: "a",
+          time: 1,
+          text: "Hola mundo",
+          words: [
+            { text: "Hola ", time: 1 },
+            { text: "mundo", time: 1.5 },
+          ],
+          endTime: 2.25,
+        },
+        { id: "b", time: 3, text: "Sin palabras" },
+      ],
+    };
+    const text = serializeLrc(doc);
+    expect(text).toBe("[00:01.00]<00:01.00>Hola <00:01.50>mundo <00:02.25>\n[00:03.00]Sin palabras\n");
+    const back = parseLrc(text);
+    expect(back.lines[0]).toMatchObject({ text: "Hola mundo", words: doc.lines[0].words, endTime: 2.25 });
+    expect(back.lines[1].words).toBeUndefined();
+  });
+});

@@ -42,7 +42,8 @@ export function EditorScreen() {
   const outOfOrder = useMemo(() => findOutOfOrderLines(state.lines), [state.lines]);
   const markedCount = state.lines.filter((l) => l.time !== null).length;
   const playingIndex = findPlayingIndex(state.lines, currentTime);
-  const nextLine = state.lines[state.cursor];
+  const nextLine = state.lines[state.cursor.line];
+  const nextWord = state.granularity === "word" ? nextLine?.words[state.cursor.word] : undefined;
 
   async function handleFiles(files: File[]) {
     const { audio, lrc, ignored } = classifyFiles(files);
@@ -55,6 +56,8 @@ export function EditorScreen() {
         setMetadata({ title: doc.metadata.title, artist: doc.metadata.artist, album: doc.metadata.album });
         setText(doc.lines.map((l) => l.text).join("\n"));
         dispatch({ type: "load", lines: doc.lines });
+        // Un LRC mejorado se sigue editando palabra a palabra.
+        dispatch({ type: "setGranularity", granularity: doc.lines.some((l) => l.words) ? "word" : "line" });
         setMode("sync");
       } catch (err) {
         errors.push(`${lrc.name}: ${err instanceof LrcParseError ? err.message : "no se pudo leer el archivo."}`);
@@ -174,6 +177,28 @@ export function EditorScreen() {
               className="p-6"
             />
           )}
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <span className="text-muted-foreground">Marcar por:</span>
+            <div role="group" aria-label="Modo de marcado" className="inline-flex rounded-lg border p-0.5">
+              {(
+                [
+                  ["line", "Línea"],
+                  ["word", "Palabra (karaoke)"],
+                ] as const
+              ).map(([value, label]) => (
+                <Button
+                  key={value}
+                  size="sm"
+                  variant={state.granularity === value ? "secondary" : "ghost"}
+                  aria-pressed={state.granularity === value}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => dispatch({ type: "setGranularity", granularity: value })}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+          </div>
           {outOfOrder.size > 0 && (
             <p className="text-sm text-destructive">
               {outOfOrder.size === 1 ? "Una línea tiene" : `${outOfOrder.size} líneas tienen`} un tiempo anterior al de
@@ -185,6 +210,7 @@ export function EditorScreen() {
             <SyncLineList
               lines={state.lines}
               cursor={state.cursor}
+              granularity={state.granularity}
               playingIndex={playingIndex}
               outOfOrder={outOfOrder}
               dispatch={dispatch}
@@ -204,7 +230,11 @@ export function EditorScreen() {
               >
                 <kbd className="rounded border border-primary-foreground/30 px-1.5 font-mono text-xs">Enter</kbd>
                 <span className="truncate">
-                  {nextLine ? `Marcar: ${nextLine.text || "♪ (pausa)"}` : "Todas las líneas marcadas"}
+                  {!nextLine
+                    ? "Todas las líneas marcadas"
+                    : nextWord
+                      ? `Marcar palabra: ${nextWord.text}`
+                      : `Marcar: ${nextLine.text || "♪ (pausa)"}`}
                 </span>
               </Button>
               <Button
@@ -213,7 +243,7 @@ export function EditorScreen() {
                 className="h-12"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => dispatch({ type: "undo" })}
-                disabled={state.cursor === 0}
+                disabled={state.cursor.line === 0 && state.cursor.word === 0}
                 aria-label="Deshacer última marca"
               >
                 <Undo2 />

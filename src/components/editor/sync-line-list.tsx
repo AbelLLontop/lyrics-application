@@ -4,7 +4,7 @@ import { memo, useEffect, useRef } from "react";
 import { Minus, Plus, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import type { EditorLine, SyncEditorAction } from "@/lib/editor/sync-editor";
+import type { EditorCursor, EditorLine, SyncEditorAction, SyncGranularity } from "@/lib/editor/sync-editor";
 import { formatLrcTimestamp } from "@/lib/lrc/serialize";
 import { cn } from "@/lib/utils";
 
@@ -13,8 +13,9 @@ const NUDGE_STEP = 0.1;
 
 interface SyncLineListProps {
   lines: EditorLine[];
-  /** Próxima línea a marcar. */
-  cursor: number;
+  /** Próxima posición a marcar. */
+  cursor: EditorCursor;
+  granularity: SyncGranularity;
   /** Línea que suena ahora según los tiempos ya marcados; -1 si ninguna. */
   playingIndex: number;
   outOfOrder: Set<number>;
@@ -27,6 +28,7 @@ interface SyncLineListProps {
 export const SyncLineList = memo(function SyncLineList({
   lines,
   cursor,
+  granularity,
   playingIndex,
   outOfOrder,
   dispatch,
@@ -39,12 +41,12 @@ export const SyncLineList = memo(function SyncLineList({
   // Mantiene la próxima línea a marcar en el tercio superior.
   useEffect(() => {
     const container = containerRef.current;
-    const row = rowRefs.current[Math.min(cursor, lines.length - 1)];
+    const row = rowRefs.current[Math.min(cursor.line, lines.length - 1)];
     if (!container || !row) return;
     const top = Math.max(0, row.offsetTop - container.clientHeight / 3);
     const isJump = Math.abs(top - container.scrollTop) > container.clientHeight;
     container.scrollTo({ top, behavior: isJump ? "auto" : "smooth" });
-  }, [cursor, lines.length]);
+  }, [cursor.line, lines.length]);
 
   return (
     <ol
@@ -57,7 +59,8 @@ export const SyncLineList = memo(function SyncLineList({
       className={cn("relative overflow-y-auto py-2 pb-[40dvh] [scrollbar-width:thin]", className)}
     >
       {lines.map((line, index) => {
-        const isCursor = index === cursor;
+        const isCursor = index === cursor.line;
+        const showWords = granularity === "word" && line.words.length > 0;
         const isPlaying = index === playingIndex;
         const isWrong = outOfOrder.has(index);
         return (
@@ -84,18 +87,38 @@ export const SyncLineList = memo(function SyncLineList({
               {line.time === null ? "--:--.--" : formatLrcTimestamp(line.time)}
             </button>
 
-            <button
-              type="button"
-              onClick={() => dispatch({ type: "setCursor", index })}
-              title="Marcar desde esta línea"
-              className={cn(
-                "min-w-0 flex-1 truncate rounded px-1 text-left text-base transition-colors hover:bg-muted",
-                isPlaying ? "font-semibold text-foreground" : "text-foreground/60",
-                !line.text && "text-muted-foreground",
-              )}
-            >
-              {line.text || "♪ (pausa)"}
-            </button>
+            {showWords ? (
+              <span className="flex min-w-0 flex-1 flex-wrap px-1 text-base">
+                {line.words.map((word, wordIndex) => (
+                  <button
+                    key={wordIndex}
+                    type="button"
+                    onClick={() => dispatch({ type: "setCursor", line: index, word: wordIndex })}
+                    title={word.time === null ? "Sin marcar: marcar desde aquí" : formatLrcTimestamp(word.time)}
+                    className={cn(
+                      "rounded whitespace-pre transition-colors hover:bg-muted",
+                      word.time === null ? "text-foreground/40" : "text-foreground",
+                      isCursor && cursor.word === wordIndex && "bg-primary text-primary-foreground hover:bg-primary/80",
+                    )}
+                  >
+                    {word.text}
+                  </button>
+                ))}
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => dispatch({ type: "setCursor", line: index })}
+                title="Marcar desde esta línea"
+                className={cn(
+                  "min-w-0 flex-1 truncate rounded px-1 text-left text-base transition-colors hover:bg-muted",
+                  isPlaying ? "font-semibold text-foreground" : "text-foreground/60",
+                  !line.text && "text-muted-foreground",
+                )}
+              >
+                {line.text || "♪ (pausa)"}
+              </button>
+            )}
 
             {line.time !== null && (
               <span className="flex shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">

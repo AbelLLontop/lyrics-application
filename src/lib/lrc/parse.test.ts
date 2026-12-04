@@ -52,3 +52,44 @@ describe("parseLrc", () => {
     expect(() => parseLrc("[ti:Solo metadatos]\nletra sin tiempos")).toThrow(LrcParseError);
   });
 });
+
+describe("parseLrc con LRC mejorado", () => {
+  it("extrae palabras con su tiempo y la marca final", () => {
+    const [line] = parseLrc("[00:01.00]<00:01.00>Hola <00:01.50>mundo <00:02.00>").lines;
+    expect(line.text).toBe("Hola mundo");
+    expect(line.words).toEqual([
+      { text: "Hola ", time: 1 },
+      { text: "mundo", time: 1.5 },
+    ]);
+    expect(line.endTime).toBe(2);
+  });
+
+  it("el texto antes de la primera marca empieza con la línea", () => {
+    const [line] = parseLrc("[00:04.00]Ka<00:04.30>ra<00:04.60>oke").lines;
+    expect(line.words).toEqual([
+      { text: "Ka", time: 4 },
+      { text: "ra", time: 4.3 },
+      { text: "oke", time: 4.6 },
+    ]);
+    expect(line.text).toBe("Karaoke");
+    expect(line.endTime).toBeUndefined();
+  });
+
+  it("normaliza espacios entre fragmentos", () => {
+    const [line] = parseLrc("[00:01.00]<00:01.00>  Uno   <00:02.00> dos<00:03.00>   tres  ").lines;
+    expect(line.words?.map((w) => w.text)).toEqual(["Uno ", "dos", " tres"]);
+    expect(line.text).toBe("Uno dos tres");
+  });
+
+  it("desplaza las palabras en líneas repetidas y aplica el offset", () => {
+    const lines = parseLrc("[offset:500]\n[00:10.00][00:40.00]<00:10.00>Co<00:10.50>ro").lines;
+    expect(lines.map((l) => l.words?.map((w) => w.time))).toEqual([
+      [9.5, 10],
+      [39.5, 40],
+    ]);
+  });
+
+  it("las líneas sin marcas por palabra no tienen words", () => {
+    expect(parseLrc("[00:01.00]Normal").lines[0].words).toBeUndefined();
+  });
+});

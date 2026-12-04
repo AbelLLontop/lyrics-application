@@ -1,4 +1,4 @@
-import type { LrcDocument, LrcMetadata } from "./types";
+import type { LrcDocument, LrcLine, LrcMetadata } from "./types";
 
 const METADATA_TAGS: Array<[keyof LrcMetadata, string]> = [
   ["title", "ti"],
@@ -18,8 +18,15 @@ export function formatLrcTimestamp(seconds: number): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(cs).padStart(2, "0")}`;
 }
 
+/** Texto de la línea; con tiempos por palabra, en formato mejorado: `<mm:ss.xx>palabra `. */
+function serializeLineText(line: LrcLine): string {
+  if (!line.words?.length) return line.text;
+  const body = line.words.map((w) => `<${formatLrcTimestamp(w.time)}>${w.text}`).join("");
+  return line.endTime === undefined ? body : `${body} <${formatLrcTimestamp(line.endTime)}>`;
+}
+
 /**
- * Convierte un documento a texto `.lrc`.
+ * Convierte un documento a texto `.lrc` (mejorado en las líneas que tienen `words`).
  * El `offset` no se escribe: los tiempos de `LrcDocument` ya lo tienen aplicado.
  */
 export function serializeLrc(doc: LrcDocument): string {
@@ -31,7 +38,7 @@ export function serializeLrc(doc: LrcDocument): string {
   if (out.length) out.push("");
 
   const lines = [...doc.lines].sort((a, b) => a.time - b.time);
-  for (const line of lines) out.push(`[${formatLrcTimestamp(line.time)}]${line.text}`);
+  for (const line of lines) out.push(`[${formatLrcTimestamp(line.time)}]${serializeLineText(line)}`);
 
   return out.join("\n") + "\n";
 }

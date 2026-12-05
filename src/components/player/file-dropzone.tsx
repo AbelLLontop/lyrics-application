@@ -11,10 +11,12 @@ interface FileDropzoneProps {
    */
   children: (props: { open: () => void; isDragging: boolean }) => React.ReactNode;
   className?: string;
+  /** Tipos que ofrece el selector de archivos. */
+  accept: string;
 }
 
-/** Zona donde soltar el audio (y, opcionalmente, un .lrc). Su aspecto lo decide quien la usa. */
-export function FileDropzone({ onFiles, children, className }: FileDropzoneProps) {
+/** Zona donde elegir o soltar archivos (la canción o un .lrc). Su aspecto lo decide quien la usa. */
+export function FileDropzone({ onFiles, children, className, accept }: FileDropzoneProps) {
   const inputId = useId();
   const [isDragging, setIsDragging] = useState(false);
   const open = useCallback(() => document.getElementById(inputId)?.click(), [inputId]);
@@ -22,6 +24,8 @@ export function FileDropzone({ onFiles, children, className }: FileDropzoneProps
   return (
     <div
       onDragOver={(e) => {
+        // Solo archivos: un texto arrastrado (p. ej. dentro del cuadro de la letra) sigue su curso normal.
+        if (!e.dataTransfer.types.includes("Files")) return;
         e.preventDefault();
         setIsDragging(true);
       }}
@@ -30,9 +34,10 @@ export function FileDropzone({ onFiles, children, className }: FileDropzoneProps
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setIsDragging(false);
       }}
       onDrop={(e) => {
-        e.preventDefault();
         setIsDragging(false);
-        if (e.dataTransfer.files.length) onFiles(Array.from(e.dataTransfer.files));
+        if (!e.dataTransfer.files.length) return;
+        e.preventDefault();
+        onFiles(Array.from(e.dataTransfer.files));
       }}
       className={className}
       data-dragging={isDragging || undefined}
@@ -40,7 +45,7 @@ export function FileDropzone({ onFiles, children, className }: FileDropzoneProps
       <input
         id={inputId}
         type="file"
-        accept="audio/*,.mp3,.lrc"
+        accept={accept}
         multiple
         className="sr-only"
         tabIndex={-1}

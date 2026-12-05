@@ -63,11 +63,13 @@ equipo.
 ## Cómo usarla
 
 1. **Sube la canción** (MP3, WAV o M4A). El título y el artista se deducen del nombre del archivo
-   (`Artista - Título.mp3`). Si ya tienes un `.lrc`, súbelo a la vez.
+   (`Artista - Título.mp3`).
 2. **Pega la letra**, un verso por línea. Una línea en blanco marca una pausa instrumental; las
-   anotaciones entre corchetes (`[Coro]`) se quitan solas.
+   anotaciones entre corchetes (`[Coro]`) se quitan solas. ¿Ya la tienes en `.lrc`? Pulsa
+   «Abrir .lrc» o suéltalo encima y sigue desde ahí.
 3. **Marca** con <kbd>Enter</kbd> mientras suena. Empieza por versos y, si quieres karaoke, cambia a
    palabras o sílabas.
+   Para cambiar de letra más adelante, usa «Abrir .lrc» o «Editar letra» arriba.
 4. **Afina** lo que haga falta: clic en una palabra para volver a marcar desde ahí, o el icono de onda
    de un verso para ajustarlo con el ratón.
 5. **Descarga** en el formato que necesites.

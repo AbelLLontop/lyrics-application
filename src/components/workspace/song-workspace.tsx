@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { AlertCircle, AudioLines, Music, Undo2, Upload } from "lucide-react";
+import { AlertCircle, AudioLines, FileText, Music, Undo2, Upload } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { SyncLineList } from "@/components/workspace/sync-line-list";
@@ -17,6 +17,7 @@ import { pillButton, textButton } from "@/components/workspace/button-styles";
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
 import { useDecodedAudio } from "@/hooks/use-decoded-audio";
 import { computePeaks } from "@/lib/audio/peaks";
+import { isAudioFile, isLrcFile } from "@/lib/files";
 import {
   effectiveLineTime,
   findOutOfOrderLines,
@@ -72,6 +73,8 @@ export function SongWorkspace() {
   // Verso abierto en la onda ampliada (por id: sobrevive a que cambien los índices).
   const [fineTuneId, setFineTuneId] = useState<string | null>(null);
   const [mobilePanel, setMobilePanel] = useState<"sync" | "preview">("sync");
+  // Aviso de un archivo que no toca en este paso (un .lrc en el inicio, un audio al abrir la letra).
+  const [fileNotice, setFileNotice] = useState<string | null>(null);
   const isEditingText = draft !== null || state.lines.length === 0;
   const draftText = draft ?? state.lines.map((l) => l.text).join("\n");
   const draftLines = useMemo(() => linesFromText(draftText), [draftText]);
@@ -160,10 +163,34 @@ export function SongWorkspace() {
     if (target.line < state.lines.length) seekBefore(state.lines, target.line);
   }
 
-  async function handleFiles(files: File[]) {
+  /**
+   * Inicio: la canción. Un .lrc suelto aquí no se carga (aparecería de la nada después): se abre en el
+   * paso de la letra. Si llega junto con la canción (arrastrando los dos), se cargan juntos.
+   */
+  async function handleSongFiles(files: File[]) {
+    if (!files.some(isAudioFile)) {
+      setFileNotice(
+        files.some(isLrcFile)
+          ? "Primero elige la canción (MP3, WAV o M4A). El .lrc lo abres en el siguiente paso."
+          : "Elige un archivo de audio: MP3, WAV o M4A.",
+      );
+      return;
+    }
+    setFileNotice(null);
     await loadFiles(files);
+  }
+
+  /** Paso de la letra: solo el .lrc (la canción ya está elegida). */
+  async function handleLrcFiles(files: File[]) {
+    const lrc = files.filter(isLrcFile);
+    if (lrc.length === 0) {
+      setFileNotice("Elige un archivo .lrc. La canción ya está cargada.");
+      return;
+    }
+    setFileNotice(null);
+    await loadFiles(lrc);
     // Un .lrc trae la letra: no hace falta escribirla.
-    if (files.some((f) => f.name.toLowerCase().endsWith(".lrc"))) setDraft(null);
+    setDraft(null);
   }
 
   /** Aplica la letra corregida: lo que no cambió conserva sus marcas (y se puede deshacer). */
@@ -199,6 +226,7 @@ export function SongWorkspace() {
           ? `Marcar «${nextWord.text.trim()}»`
         : "Marcar verso";
 
+  const notice = fileNotice ?? error;
   const songName = metadata.title || audioFile?.name.replace(/\.[^.]+$/, "") || "";
   const colorSeed = metadata.title || lyricsName || audioFile?.name || "";
   const songStyle = {
@@ -214,13 +242,14 @@ export function SongWorkspace() {
           <AudioLines className="size-4 text-muted-foreground" aria-hidden />
           Letras sincronizadas
         </header>
-        {error && (
+        {notice && (
           <div className="relative px-6 sm:px-10">
-            <ErrorAlert message={error} />
+            <ErrorAlert message={notice} />
           </div>
         )}
         <FileDropzone
-          onFiles={handleFiles}
+          onFiles={handleSongFiles}
+          accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac,.aac"
           className="group/drop relative flex flex-1 flex-col justify-center px-6 pb-16 sm:px-16 lg:px-24"
         >
           {({ open, isDragging }) => (
@@ -243,7 +272,7 @@ export function SongWorkspace() {
                   Elegir canción
                 </button>
                 <p className="max-w-md text-sm text-muted-foreground">
-                  O arrástrala aquí. MP3, WAV o M4A, y un .lrc si ya tienes uno. Nada sale de tu navegador.
+                  O arrástrala aquí. MP3, WAV o M4A. Nada sale de tu navegador.
                 </p>
               </div>
             </>
@@ -269,17 +298,21 @@ export function SongWorkspace() {
           </div>
         </div>
         <div className="flex items-center gap-1">
-          <FileDropzone onFiles={handleFiles}>
-            {({ open }) => (
-              <button type="button" className={textButton} onClick={open} aria-label="Cambiar canción">
-                Cambiar<span className="max-sm:hidden"> canción</span>
-              </button>
-            )}
-          </FileDropzone>
+          {/* Mientras se escribe la letra, abrir un .lrc está en el propio panel. */}
           {!isEditingText && (
-            <button type="button" className={textButton} onClick={() => setDraft(draftText)}>
-              Editar letra
-            </button>
+            <>
+              <FileDropzone onFiles={handleLrcFiles} accept=".lrc">
+                {({ open }) => (
+                  <button type="button" className={textButton} onClick={open} title="Reemplaza la letra y las marcas">
+                    <FileText />
+                    Abrir .lrc
+                  </button>
+                )}
+              </FileDropzone>
+              <button type="button" className={textButton} onClick={() => setDraft(draftText)}>
+                Editar letra
+              </button>
+            </>
           )}
           <span className="ml-2">
             <ExportMenu document={document} duration={duration} audioName={audioFile.name} />
@@ -287,9 +320,9 @@ export function SongWorkspace() {
         </div>
       </header>
 
-      {error && (
+      {notice && (
         <div className="relative px-5 pb-3">
-          <ErrorAlert message={error} />
+          <ErrorAlert message={notice} />
         </div>
       )}
 
@@ -324,6 +357,7 @@ export function SongWorkspace() {
               onDone={applyDraft}
               isNew={state.lines.length === 0}
               onCancel={state.lines.length > 0 ? () => setDraft(null) : undefined}
+              onFiles={handleLrcFiles}
             />
           ) : (
             <>

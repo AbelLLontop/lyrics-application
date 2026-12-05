@@ -113,6 +113,9 @@ docs/screenshots/         # capturas del README (con audio y letra de demostraci
   ("Artista - Título.mp3") sin pedírselos (solo sirven para nombrar el archivo descargado).
   Tras subir el audio se ven siempre los dos paneles (letra/marcado y vista previa), lado a lado desde
   `sm`. No añadir pantallas, campos ni pasos obligatorios sin necesidad.
+- **Orden del flujo**: la canción se elige solo en el inicio (que acepta audio; un `.lrc` suelto ahí
+  se rechaza con un aviso, no se guarda para después). Dentro no hay "cambiar canción": la letra se
+  cambia con "Abrir .lrc" (en el panel de la letra o en la cabecera) o con "Editar letra".
 - **Estado local**: `useState`/`useReducer` para lo que es solo de una pantalla (p. ej. el borrador
   de texto del editor).
 - **Estilos**: utilidades de Tailwind + tokens de shadcn (`bg-background`, `text-muted-foreground`…).

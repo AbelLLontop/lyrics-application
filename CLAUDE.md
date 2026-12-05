@@ -21,7 +21,7 @@ del usuario (mp3, lrc) nunca salen de su máquina.
 - `npm run build` — build de producción (debe pasar antes de dar una fase por terminada)
 - `npm run lint` — ESLint
 - `npm test` — Vitest (una pasada); `npm run test:watch` en modo watch
-- `npm run typecheck` — chequeo de tipos (`tsc --noEmit`)
+- `npm run typecheck` — chequeo de tipos (`next typegen` + `tsc --noEmit`)
 
 ## Commits y ramas
 

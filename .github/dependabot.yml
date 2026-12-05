@@ -13,6 +13,12 @@ updates:
     commit-message:
       prefix: chore
       include: scope
+    ignore:
+      # Los tipos de Node siguen a la versión de Node que usamos (.nvmrc), no a la
+      # última: un major de @types/node describe APIs que nuestro Node no tiene.
+      # Se sube a mano al cambiar .nvmrc.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       # Minor y patch juntos; los majors llegan solos, que es cuando hay que
       # leer el changelog (Next.js cambia mucho entre majors).

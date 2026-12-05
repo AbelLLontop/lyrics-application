@@ -2,7 +2,7 @@
 
 import { memo, useMemo } from "react";
 
-import { getWordSpans, wordProgress } from "@/lib/lrc/karaoke";
+import { getWordSpans, smoothProgress, wordProgress } from "@/lib/lrc/karaoke";
 import type { LrcLine } from "@/lib/lrc/types";
 import { cn } from "@/lib/utils";
 
@@ -52,15 +52,20 @@ export const LyricLine = memo(function LyricLine({
   const isKaraoke = status === "active" && spans.length > 0;
   // Por fragmentos si suena con karaoke o si lo siguiente a marcar es un fragmento de esta línea.
   const byFragment = isKaraoke || (cursorFragment !== undefined && cursorFragment >= 0 && spans.length > 0);
-  const progress = isKaraoke ? spans.map((span) => wordProgress(span, time)) : [];
-  // El fragmento que suena: el último que ya empezó, mientras no haya terminado.
-  const lastStarted = progress.findLastIndex((p) => p > 0);
-  const current = lastStarted !== -1 && progress[lastStarted] < 1 ? lastStarted : -1;
   // Los fragmentos son palabras o sílabas; una palabra acaba en el fragmento que termina en espacio.
   const words = useMemo(() => groupIntoWords(spans.map((span) => span.text)), [spans]);
   // Verso marcado por sílabas (alguna palabra tiene varias): entonces todas se llenan mientras duran,
   // también las de una sola sílaba ("del"), que duran hasta que empieza la siguiente.
   const bySyllable = words.some(({ first, last }) => last > first);
+  // Por sílabas, el relleno avanza con velocidad continua (sin frenazos al cambiar de sílaba).
+  const progress = !isKaraoke
+    ? []
+    : bySyllable
+      ? smoothProgress(spans, time)
+      : spans.map((span) => wordProgress(span, time));
+  // El fragmento que suena: el último que ya empezó, mientras no haya terminado.
+  const lastStarted = progress.findLastIndex((p) => p > 0);
+  const current = lastStarted !== -1 && progress[lastStarted] < 1 ? lastStarted : -1;
 
   return (
     <button
@@ -115,8 +120,12 @@ export const LyricLine = memo(function LyricLine({
                             <span
                               aria-hidden
                               className="pointer-events-none absolute top-0 left-0 whitespace-pre text-(--lyric-active) [line-height:normal]"
+                              // El avance recorre solo el texto (si recorriera también el margen, cada
+                              // sílaba empezaría tarde y acabaría antes de tiempo: tirones entre sílabas).
+                              // El margen solo se abre en los bordes: a la izquierda siempre, a la
+                              // derecha al completarse.
                               style={{
-                                clipPath: `inset(-${FILL_BLEED} calc(${1 - fill} * (100% + 2 * ${FILL_BLEED}) - ${FILL_BLEED}) -${FILL_BLEED} -${FILL_BLEED})`,
+                                clipPath: `inset(-${FILL_BLEED} ${fill >= 1 ? `-${FILL_BLEED}` : `${(1 - fill) * 100}%`} -${FILL_BLEED} -${FILL_BLEED})`,
                               }}
                             >
                               {text}

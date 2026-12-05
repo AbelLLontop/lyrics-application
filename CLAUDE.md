@@ -128,7 +128,10 @@ docs/screenshots/         # capturas del README (con audio y letra de demostraci
 - **Colores de la letra**: `LyricLine` usa `--lyric-active`, `--lyric-upcoming`, `--lyric-past` y
   `--lyric-future` (las define `LyricsView`). El verso que suena se enciende entero a medias y cada
   palabra se pinta de blanco al empezar a cantarse; si se marcó por sílabas, cada sílaba se llena de
-  izquierda a derecha mientras dura. La palabra que suena lleva una raya
+  izquierda a derecha mientras dura, con velocidad continua a lo largo del verso (`smoothProgress`: curva
+  cúbica monótona que pasa por el comienzo de cada sílaba; nada de velocidad constante por sílaba, que da
+  tirones). El relleno es una copia superpuesta recortada con `clip-path` (no `bg-clip-text`, que corta
+  las tildes que sobresalen). La palabra que suena lleva una raya
   `--lyric-mark` (color de la canción) debajo. Mientras se marca, la vista previa usa `toPreviewLines`
   (lo sin marcar queda en `PENDING_TIME`, no se une a lo anterior como al exportar, y lo anterior acaba
   como si fuera lo último). Dos señales distintas, siempre iguales en la lista y en la vista previa:

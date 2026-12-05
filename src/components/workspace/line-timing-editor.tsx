@@ -45,6 +45,9 @@ interface LineTimingEditorProps {
  * el ratón (o ← → con el foco) hasta el punto exacto. Lo sin marcar aparece punteado, repartido entre
  * sus vecinas, y se marca al soltarlo. Cada arrastre es un paso de "deshacer".
  */
+/** Duración de la salida del panel (igual que su `duration-200`). */
+const CLOSE_MS = 200;
+
 export function LineTimingEditor({
   line,
   lineIndex,
@@ -69,6 +72,13 @@ export function LineTimingEditor({
   const listening = useRef(false);
 
   const [zoom, setZoom] = useState(0);
+  // Al cerrar, el panel baja y se desvanece antes de desmontarse.
+  const [closing, setClosing] = useState(false);
+  useEffect(() => {
+    if (!closing) return;
+    const timer = setTimeout(onClose, CLOSE_MS);
+    return () => clearTimeout(timer);
+  }, [closing, onClose]);
   // El tramo sigue al verso (si se marca más con el panel abierto, crece), pero se congela mientras se
   // arrastra algo: así no se mueve bajo el ratón.
   const live = useMemo(
@@ -117,6 +127,11 @@ export function LineTimingEditor({
     dispatch({ type: "setFragmentEnd", line: lineIndex, word, syllable: endSyllable, end });
   }
 
+  function close() {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) onClose();
+    else setClosing(true);
+  }
+
   function listen() {
     if (isPlaying) return toggle();
     seek(range!.start);
@@ -132,9 +147,16 @@ export function LineTimingEditor({
     <div
       role="dialog"
       aria-label={`Afinar «${line.text}»`}
-      className="absolute inset-x-0 bottom-0 z-20 border-t border-border bg-background/95 px-5 pt-3 pb-4 shadow-[0_-1.5rem_3rem_var(--background)] backdrop-blur"
+      className={cn(
+        "absolute inset-x-0 bottom-0 z-20 border-t border-border bg-background/95 px-5 pt-3 pb-4 shadow-[0_-1.5rem_3rem_var(--background)] backdrop-blur",
+        // Entra subiendo suave y sale bajando un poco más rápido (lo que se cierra no debe hacerse esperar).
+        closing
+          ? "pointer-events-none animate-out fade-out slide-out-to-bottom-8 fill-mode-forwards duration-200 ease-in"
+          : "animate-in fade-in slide-in-from-bottom-8 duration-300 ease-out",
+        "motion-reduce:animate-none",
+      )}
       onKeyDown={(e) => {
-        if (e.key === "Escape") onClose();
+        if (e.key === "Escape") close();
       }}
     >
       <div className="flex items-center gap-3">
@@ -176,7 +198,7 @@ export function LineTimingEditor({
           {isPlaying ? <Pause className="size-3.5 fill-current" /> : <Play className="size-3.5 fill-current" />}
           {isPlaying ? "Pausar" : "Escuchar"}
         </button>
-        <button type="button" className={pillButton} onMouseDown={(e) => e.preventDefault()} onClick={onClose}>
+        <button type="button" className={pillButton} onMouseDown={(e) => e.preventDefault()} onClick={close}>
           Listo
         </button>
       </div>

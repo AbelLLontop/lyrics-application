@@ -145,6 +145,7 @@ export function SongWorkspace() {
   );
 
   const openFineTune = useCallback((index: number) => setFineTuneId(state.lines[index]?.id ?? null), [state.lines]);
+  const closeFineTune = useCallback(() => setFineTuneId(null), []);
   const fineTuneIndex = fineTuneId === null || isEditingText ? -1 : state.lines.findIndex((l) => l.id === fineTuneId);
   const fineTuneLine = state.lines[fineTuneIndex];
   const fineTuneNext =
@@ -462,7 +463,7 @@ export function SongWorkspace() {
             playbackRate={player.playbackRate}
             setPlaybackRate={player.setPlaybackRate}
             dispatch={dispatch}
-            onClose={() => setFineTuneId(null)}
+            onClose={closeFineTune}
           />
         )}
       </div>

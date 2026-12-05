@@ -1,5 +1,8 @@
 # Letras sincronizadas
 
+[![CI](https://github.com/AbelLLontop/lyrics-application/actions/workflows/ci.yml/badge.svg)](https://github.com/AbelLLontop/lyrics-application/actions/workflows/ci.yml)
+[![Licencia: MIT](https://img.shields.io/badge/licencia-MIT-blue.svg)](LICENSE)
+
 Sincroniza la letra de una canción con su audio —por versos, por palabras o **sílaba a sílaba**— y
 descárgala en **LRC, SRT, VTT o JSON** para reproductores de música, editores de vídeo o generadores
 de videoclips.
@@ -24,8 +27,8 @@ equipo.
   velocidad real de la canción.
 - **Corrige la letra sin perder nada.** Al editar el texto, los versos y palabras que no cambian
   conservan sus marcas. Todo se puede deshacer.
-- **Importa y exporta.** Carga un `.lrc` existente (también LRC mejorado, con tiempos por palabra) y
-  descárgalo en el formato que necesites.
+- **Importa y exporta.** Abre un `.lrc` que ya tengas (también LRC mejorado, con tiempos por palabra
+  o sílaba) para seguir desde ahí, y descárgalo en el formato que necesites.
 
 ## Capturas
 
@@ -68,10 +71,10 @@ equipo.
    anotaciones entre corchetes (`[Coro]`) se quitan solas. ¿Ya la tienes en `.lrc`? Pulsa
    «Abrir .lrc» o suéltalo encima y sigue desde ahí.
 3. **Marca** con <kbd>Enter</kbd> mientras suena. Empieza por versos y, si quieres karaoke, cambia a
-   palabras o sílabas.
-   Para cambiar de letra más adelante, usa «Abrir .lrc» o «Editar letra» arriba.
+   palabras o sílabas. Si un pasaje va muy rápido, baja la velocidad a 0,75× o 0,5×.
 4. **Afina** lo que haga falta: clic en una palabra para volver a marcar desde ahí, o el icono de onda
-   de un verso para ajustarlo con el ratón.
+   de un verso para ajustarlo con el ratón. Para corregir la letra, «Editar letra» (conserva las
+   marcas); para cambiarla por otra, «Abrir .lrc».
 5. **Descarga** en el formato que necesites.
 
 > El trabajo vive en memoria: si recargas la página se pierde (la app avisa antes). Lo que se
@@ -82,7 +85,7 @@ equipo.
 Requisitos: **Node.js 20.9 o superior** (recomendado 22).
 
 ```bash
-git clone https://github.com/<tu-usuario>/lyrics-application.git
+git clone https://github.com/AbelLLontop/lyrics-application.git
 cd lyrics-application
 npm install
 npm run dev
@@ -96,8 +99,8 @@ Abre <http://localhost:3000>.
 | `npm run build` | Build de producción |
 | `npm start` | Sirve el build |
 | `npm run lint` | ESLint |
+| `npm run typecheck` | Chequeo de tipos |
 | `npm test` | Tests (Vitest) |
-| `npx tsc --noEmit` | Chequeo de tipos |
 
 Como no hay backend, el build se puede publicar en cualquier hosting que sirva Next.js (Vercel,
 Netlify, un contenedor con `npm start`…).
@@ -135,7 +138,9 @@ tiene tests al lado de cada archivo. Las convenciones del proyecto están en [`C
 ## Contribuir
 
 ¡Las contribuciones son bienvenidas! Lee [`CONTRIBUTING.md`](CONTRIBUTING.md) antes de abrir un pull
-request.
+request: los commits siguen [Conventional Commits](https://www.conventionalcommits.org/es/) y la CI
+comprueba lint, tipos, tests y build en cada PR. Para reportar un problema de seguridad, mira
+[`SECURITY.md`](SECURITY.md).
 
 ## Licencia
 

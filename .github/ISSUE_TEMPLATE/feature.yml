@@ -1,0 +1,20 @@
+name: Propuesta
+description: Una idea para mejorar la app
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Qué problema resuelve
+      description: Cuéntalo desde lo que haces con la app, no desde la solución.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Cómo lo imaginas
+  - type: markdown
+    attributes:
+      value: >
+        La app es deliberadamente sencilla: una sola pantalla, sin servidor ni cuentas, y los
+        archivos nunca salen del navegador. Las propuestas que lo cambien probablemente no encajen.

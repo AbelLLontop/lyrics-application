@@ -1,0 +1,30 @@
+name: Algo no funciona
+description: Un error o un comportamiento raro de la app
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Qué pasó
+      description: Qué hiciste, qué esperabas y qué ocurrió.
+      placeholder: |
+        1. Subí un .mp3 y abrí un .lrc marcado por sílabas
+        2. Pulsé «Afinar con la onda» en el segundo verso
+        3. Las marcas aparecen fuera del tramo
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Navegador y sistema
+      placeholder: Chrome 140 en Windows 11
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: Archivos de ejemplo (opcional)
+      description: >
+        Si el problema depende de un .lrc concreto, pega aquí un trozo. No subas canciones con
+        derechos de autor.
+      render: text

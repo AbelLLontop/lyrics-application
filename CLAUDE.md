@@ -21,7 +21,15 @@ del usuario (mp3, lrc) nunca salen de su máquina.
 - `npm run build` — build de producción (debe pasar antes de dar una fase por terminada)
 - `npm run lint` — ESLint
 - `npm test` — Vitest (una pasada); `npm run test:watch` en modo watch
-- `npx tsc --noEmit` — chequeo de tipos
+- `npm run typecheck` — chequeo de tipos (`tsc --noEmit`)
+
+## Commits y ramas
+
+[Conventional Commits](https://www.conventionalcommits.org/es/) (lo valida commitlint en la CI, sobre los
+commits del PR y su título): `tipo(ámbito opcional): descripción`, tipo en inglés (`feat`, `fix`, `perf`,
+`refactor`, `style`, `docs`, `test`, `build`, `ci`, `chore`, `revert`), descripción en español, en
+imperativo y minúscula, sin punto final, ≤ 72 caracteres. El cuerpo explica el porqué. Cada cambio va en
+una rama (`feat/…`, `fix/…`) y entra por PR con squash. Detalle en `CONTRIBUTING.md`.
 
 ## Fases
 

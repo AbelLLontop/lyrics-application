@@ -39,6 +39,7 @@ una rama (`feat/…`, `fix/…`) y entra por PR con squash. Detalle en `CONTRIBU
 4. Karaoke palabra por palabra con LRC mejorado (`<mm:ss.xx>` por palabra o por sílaba) ✓
 5. Pulido visual ✓
 6. Pantalla única (marcar a la izquierda, vista previa a la derecha) y exportación LRC/SRT/VTT/JSON ✓
+7. Sección Game: grabar flechas y Espacio para un juego de ritmo (`.game.json`) ✓
 
 No adelantes trabajo de fases futuras salvo que se pida; sí deja los tipos y nombres preparados
 para no tener que renombrar después.
@@ -57,6 +58,7 @@ src/
   lib/
     lrc/                  # parser/serializador LRC y karaoke: TypeScript puro, sin React ni DOM
     editor/               # reducer de marcado tap-to-sync (puro, con tests)
+    game/                 # notas de la sección Game: reducer y formato `.game.json` (puro, con tests)
     export/               # timeline (inicio/fin por línea y palabra) y formatos SRT/VTT/JSON
     audio/                # picos de la forma de onda (puro, con tests)
     files.ts              # clasificar archivos y deducir título/artista del nombre
@@ -114,6 +116,12 @@ docs/screenshots/         # capturas del README (con audio y letra de demostraci
   `.lrc` solo cabe el fin del último fragmento (la marca final del verso, `endTime`).
 - **Anotaciones de sección**: los renglones enteros entre corchetes (`[Verse 1 - 16 bars]`) no se cantan
   y se quitan al pegar la letra (`isSectionNote`).
+- **Sección Game**: comparte audio y letra con la sección Letra, pero sus notas (`gameChartReducer`, en
+  `SongProvider`) son independientes de las marcas de la letra. `useGameKeys` captura pulsar y soltar, solo
+  mientras suena; ahí Enter es play/pausa, porque Espacio es una nota. Desde `HOLD_MIN_SECONDS` una nota es
+  mantenida. Volver a grabar reemplaza solo lo que coincide en el mismo carril. Todo salto del audio pasa por
+  el `seek` de `SongWorkspace`, que cierra antes las notas mantenidas. Si cambia la forma del archivo, sube
+  `GAME_FORMAT_VERSION` y actualiza el README.
 - **Exportar**: todo formato sale de `LrcDocument` vía `lib/export` (`exportDocument`). Cada línea acaba
   donde empieza la siguiente; las pausas (líneas vacías) no generan subtítulo; la última dura
   `LAST_LINE_SECONDS` como mucho hasta el final del audio.

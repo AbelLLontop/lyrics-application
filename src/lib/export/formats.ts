@@ -1,7 +1,7 @@
 import { serializeLrc } from "@/lib/lrc/serialize";
 import type { LrcDocument } from "@/lib/lrc/types";
 
-import { buildTimeline } from "./timeline";
+import { buildTimeline, type TimedLine } from "./timeline";
 
 export type ExportFormat = "lrc" | "srt" | "vtt" | "json";
 
@@ -76,9 +76,20 @@ export function toVtt(doc: LrcDocument, duration?: number): string {
   return ["WEBVTT\n", ...cues].join("\n");
 }
 
-export function toJson(doc: LrcDocument, duration?: number): string {
-  const round = (t: number) => Math.round(t * 1000) / 1000;
-  const lines = buildTimeline(doc, duration).map((line) => ({
+export interface JsonLine {
+  start: number;
+  end: number;
+  text: string;
+  words?: (JsonSpan & { syllables?: JsonSpan[] })[];
+}
+
+type JsonSpan = { start: number; end: number; text: string };
+
+const round = (t: number) => Math.round(t * 1000) / 1000;
+
+/** Una línea tal como va en JSON: tiempos al milisegundo y sin campos vacíos. */
+export function timedLineToJson(line: TimedLine): JsonLine {
+  return {
     start: round(line.start),
     end: round(line.end),
     text: line.text,
@@ -92,7 +103,11 @@ export function toJson(doc: LrcDocument, duration?: number): string {
         }),
       })),
     }),
-  }));
+  };
+}
+
+export function toJson(doc: LrcDocument, duration?: number): string {
+  const lines = buildTimeline(doc, duration).map(timedLineToJson);
   const { title, artist, album } = doc.metadata;
   return (
     JSON.stringify(

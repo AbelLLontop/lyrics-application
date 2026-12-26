@@ -10,6 +10,12 @@ import {
   type SyncEditorAction,
   type SyncEditorState,
 } from "@/lib/editor/sync-editor";
+import {
+  gameChartReducer,
+  initialGameChartState,
+  type GameChartAction,
+  type GameChartState,
+} from "@/lib/game/chart";
 import { classifyFiles, guessMetadataFromFileName } from "@/lib/files";
 import { LrcParseError, parseLrc } from "@/lib/lrc/parse";
 import type { LrcDocument, LrcMetadata } from "@/lib/lrc/types";
@@ -25,6 +31,9 @@ export interface SongContextValue {
   /** Letra y marcas: la única fuente de verdad, la editan el editor y la lee el reproductor. */
   editor: SyncEditorState;
   dispatch: (action: SyncEditorAction) => void;
+  /** Notas de la sección Game (flechas y Espacio), independientes de las marcas de la letra. */
+  game: GameChartState;
+  dispatchGame: (action: GameChartAction) => void;
   /** Documento LRC derivado de `editor` (solo líneas marcadas). */
   document: LrcDocument;
   /** Reemplaza la letra (texto escrito o .lrc) y borra el historial de deshacer. */
@@ -51,6 +60,7 @@ export function SongProvider({ children }: { children: React.ReactNode }) {
   const [lyricsName, setLyricsName] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editor, dispatch] = useReducer(syncEditorReducer, initialSyncEditorState);
+  const [game, dispatchGame] = useReducer(gameChartReducer, initialGameChartState);
   const { audioRef, currentTime, error: playbackError, ...player } = useAudioPlayer(audioFile);
 
   const document = useMemo(() => toLrcDocument(editor.lines, metadata), [editor.lines, metadata]);
@@ -98,7 +108,7 @@ export function SongProvider({ children }: { children: React.ReactNode }) {
   );
 
   // Avisa antes de cerrar la pestaña si se ha marcado algo desde la última carga.
-  const hasUnsavedEdits = editor.history.length > 0;
+  const hasUnsavedEdits = editor.history.length > 0 || game.history.length > 0;
   useEffect(() => {
     if (!hasUnsavedEdits) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -117,6 +127,8 @@ export function SongProvider({ children }: { children: React.ReactNode }) {
       lyricsName,
       editor,
       dispatch,
+      game,
+      dispatchGame,
       document,
       replaceLyrics,
       loadFiles,
@@ -129,6 +141,7 @@ export function SongProvider({ children }: { children: React.ReactNode }) {
       metadata,
       lyricsName,
       editor,
+      game,
       document,
       replaceLyrics,
       loadFiles,

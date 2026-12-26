@@ -9,7 +9,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { pillButton } from "@/components/workspace/button-styles";
-import { downloadTextFile, safeFileName } from "@/lib/download";
+import { downloadTextFile, songFileName } from "@/lib/download";
 import { EXPORT_FORMATS, exportDocument } from "@/lib/export/formats";
 import type { LrcDocument } from "@/lib/lrc/types";
 
@@ -23,11 +23,7 @@ interface ExportMenuProps {
 
 /** Botón "Descargar" con todos los formatos. */
 export function ExportMenu({ document, duration, audioName }: ExportMenuProps) {
-  const { title, artist } = document.metadata;
-  const base = safeFileName(
-    artist && title ? `${artist} - ${title}` : title || audioName?.replace(/\.[^.]+$/, "") || "letra",
-    "letra",
-  );
+  const base = songFileName(document.metadata, audioName);
   const disabled = document.lines.length === 0;
 
   return (

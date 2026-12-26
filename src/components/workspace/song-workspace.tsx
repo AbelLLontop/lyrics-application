@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { AlertCircle, AudioLines, FileText, Music, Undo2, Upload } from "lucide-react";
+import { AlertCircle, AudioLines, Download, Eraser, FileText, Music, Undo2, Upload } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { SyncLineList } from "@/components/workspace/sync-line-list";
@@ -11,12 +11,15 @@ import { SpeedButton } from "@/components/player/speed-button";
 import { usePlaybackTime, useSong } from "@/components/song/song-provider";
 import { ExportMenu } from "@/components/workspace/export-menu";
 import { FileDropzone } from "@/components/player/file-dropzone";
+import { GamePanel } from "@/components/workspace/game-panel";
 import { LyricsInput } from "@/components/workspace/lyrics-input";
 import { LineTimingEditor } from "@/components/workspace/line-timing-editor";
 import { pillButton, textButton } from "@/components/workspace/button-styles";
+import { useGameKeys } from "@/hooks/use-game-keys";
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
 import { useDecodedAudio } from "@/hooks/use-decoded-audio";
 import { computePeaks } from "@/lib/audio/peaks";
+import { downloadTextFile, songFileName } from "@/lib/download";
 import { isAudioFile, isLrcFile } from "@/lib/files";
 import {
   effectiveLineTime,
@@ -31,6 +34,8 @@ import {
   type EditorLine,
   type SyncGranularity,
 } from "@/lib/editor/sync-editor";
+import type { GameKey } from "@/lib/game/chart";
+import { GAME_FILE_EXTENSION, toGameJson } from "@/lib/game/format";
 import { findActiveLineIndex } from "@/lib/lrc/active-line";
 import { PENDING_TIME } from "@/lib/lrc/karaoke";
 import type { LrcLine } from "@/lib/lrc/types";
@@ -58,6 +63,8 @@ export function SongWorkspace() {
     lyricsName,
     editor: state,
     dispatch,
+    game,
+    dispatchGame,
     document,
     replaceLyrics,
     loadFiles,
@@ -66,7 +73,25 @@ export function SongWorkspace() {
     getCurrentTime,
   } = useSong();
   const currentTime = usePlaybackTime();
-  const { toggle, seek, isReady, duration } = player;
+  const { toggle, seek: seekAudio, isReady, isPlaying, duration } = player;
+
+  // Letra (marcar versos, palabras o sílabas) o Game (grabar flechas y Espacio) sobre la misma canción.
+  const [mode, setMode] = useState<"lyrics" | "game">("lyrics");
+  const isGame = mode === "game";
+  const addNote = useCallback(
+    (key: GameKey, start: number, end: number) => dispatchGame({ type: "add", key, start, end }),
+    [dispatchGame],
+  );
+  const gameKeys = useGameKeys({ enabled: isGame && isPlaying, getTime: getCurrentTime, onNote: addNote });
+  const { releaseAll } = gameKeys;
+  /** Saltar cierra antes la nota que se esté manteniendo: no puede durar hasta el nuevo punto. */
+  const seek = useCallback(
+    (time: number) => {
+      releaseAll();
+      seekAudio(time);
+    },
+    [releaseAll, seekAudio],
+  );
 
   // Borrador de la letra: existe mientras se escribe o corrige el texto.
   const [draft, setDraft] = useState<string | null>(null);
@@ -96,8 +121,11 @@ export function SongWorkspace() {
   const decoded = useDecodedAudio(audioFile);
   const peaks = useMemo(() => (decoded ? computePeaks(decoded.channels, WAVEFORM_BARS) : null), [decoded]);
   const marks = useMemo(
-    () => state.lines.map(effectiveLineTime).filter((t): t is number => t !== null),
-    [state.lines],
+    () =>
+      isGame
+        ? game.notes.map((n) => n.time)
+        : state.lines.map(effectiveLineTime).filter((t): t is number => t !== null),
+    [isGame, game.notes, state.lines],
   );
 
   const outOfOrder = useMemo(() => findOutOfOrderLines(state.lines), [state.lines]);
@@ -109,10 +137,10 @@ export function SongWorkspace() {
   const isDone = !nextLine;
   const previewCursor = useMemo(
     () =>
-      nextLine && !isEditingText
+      nextLine && !isEditingText && !isGame
         ? { lineId: nextLine.id, fragment: previewFragmentIndex(nextLine, state.cursor, state.granularity) }
         : undefined,
-    [nextLine, isEditingText, state.cursor, state.granularity],
+    [nextLine, isEditingText, isGame, state.cursor, state.granularity],
   );
   const syncedIndex = findActiveLineIndex(syncedPreview, currentTime);
   const previewIndex = syncedIndex === -1 ? -1 : previewLines.indexOf(syncedPreview[syncedIndex]);
@@ -201,17 +229,45 @@ export function SongWorkspace() {
     setDraft(null);
   }
 
+  /** Al pasar a Game, la letra que se estaba escribiendo se aplica: el juego la lleva entera. */
+  function changeMode(next: "lyrics" | "game") {
+    if (next === mode) return;
+    releaseAll();
+    if (next === "game" && draft !== null) {
+      if (draftLines.length > 0) applyDraft();
+      else setDraft(null);
+    }
+    setMode(next);
+  }
+
+  function downloadGame() {
+    downloadTextFile(
+      `${songFileName(metadata, audioFile?.name)}.${GAME_FILE_EXTENSION}`,
+      toGameJson({ notes: game.notes, lines: state.lines, metadata, duration: duration || undefined }),
+      "application/json;charset=utf-8",
+    );
+  }
+
+  function undo() {
+    if (isGame) dispatchGame({ type: "undo" });
+    else dispatch({ type: "undo" });
+  }
+
   function tap() {
     if (isReady) dispatch({ type: "tap", time: getCurrentTime() });
   }
 
   useKeyboardShortcuts(
-    !audioFile || isEditingText
+    !audioFile
+      ? {}
+      : isGame
+        ? { Enter: toggle, Backspace: undo }
+        : isEditingText
       ? {}
       : {
           Space: toggle,
           Enter: tap,
-          Backspace: () => dispatch({ type: "undo" }),
+          Backspace: undo,
           ArrowLeft: () => seek(getCurrentTime() - SEEK_STEP),
           ArrowRight: () => seek(getCurrentTime() + SEEK_STEP),
         },
@@ -298,9 +354,17 @@ export function SongWorkspace() {
             <p className="truncate text-xs text-muted-foreground">{metadata.artist || "Artista desconocido"}</p>
           </div>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-5" role="group" aria-label="Sección">
+          <Tab selected={!isGame} onSelect={() => changeMode("lyrics")}>
+            Letra
+          </Tab>
+          <Tab selected={isGame} onSelect={() => changeMode("game")}>
+            Game
+          </Tab>
+        </div>
+        <div className="flex items-center gap-1 sm:min-w-72 sm:justify-end">
           {/* Mientras se escribe la letra, abrir un .lrc está en el propio panel. */}
-          {!isEditingText && (
+          {!isEditingText && !isGame && (
             <>
               <FileDropzone onFiles={handleLrcFiles} accept=".lrc">
                 {({ open }) => (
@@ -316,7 +380,21 @@ export function SongWorkspace() {
             </>
           )}
           <span className="ml-2">
+            {isGame ? (
+              <button
+                type="button"
+                className={pillButton}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={downloadGame}
+                disabled={game.notes.length === 0}
+                title={game.notes.length === 0 ? "Graba al menos una nota para descargar" : "Notas y letra en un solo archivo"}
+              >
+                <Download />
+                Descargar .{GAME_FILE_EXTENSION}
+              </button>
+            ) : (
             <ExportMenu document={document} duration={duration} audioName={audioFile.name} />
+            )}
           </span>
         </div>
       </header>
@@ -331,7 +409,7 @@ export function SongWorkspace() {
       <div className="relative flex gap-5 border-t border-border px-5 pt-3 sm:hidden" role="group" aria-label="Panel">
         {(
           [
-            ["sync", isEditingText ? "Letra" : "Marcar"],
+            ["sync", isGame ? "Grabar" : isEditingText ? "Letra" : "Marcar"],
             ["preview", "Vista previa"],
           ] as const
         ).map(([value, label]) => (
@@ -343,13 +421,23 @@ export function SongWorkspace() {
 
       <div className="relative grid min-h-0 flex-1 sm:grid-cols-[minmax(17rem,24rem)_minmax(0,1fr)] sm:border-t sm:border-border">
         <section
-          aria-label={isEditingText ? "Letra" : "Marcar tiempos"}
+          aria-label={isGame ? "Game" : isEditingText ? "Letra" : "Marcar tiempos"}
           className={cn(
             "flex min-h-0 flex-col gap-3 px-5 pt-4 sm:border-r sm:border-border",
             mobilePanel !== "sync" && "max-sm:hidden",
           )}
         >
-          {isEditingText ? (
+          {isGame ? (
+            <GamePanel
+              notes={game.notes}
+              held={gameKeys.held}
+              currentTime={currentTime}
+              isPlaying={isPlaying}
+              onPress={gameKeys.press}
+              onRelease={gameKeys.release}
+              onRemove={(id) => dispatchGame({ type: "remove", id })}
+            />
+          ) : isEditingText ? (
             <LyricsInput
               text={draftText}
               sectionNotes={countSectionNotes(draftText)}
@@ -448,7 +536,7 @@ export function SongWorkspace() {
           )}
         </section>
 
-        {fineTuneLine && effectiveLineTime(fineTuneLine) !== null && (
+        {!isGame && fineTuneLine && effectiveLineTime(fineTuneLine) !== null && (
           <LineTimingEditor
             key={fineTuneLine.id}
             line={fineTuneLine}
@@ -471,6 +559,7 @@ export function SongWorkspace() {
       <footer className="relative flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-border bg-black/25 px-5 py-3 sm:flex-nowrap">
         <AudioControls
           {...player}
+          seek={seek}
           currentTime={currentTime}
           skipSeconds={SEEK_STEP}
           peaks={peaks}
@@ -483,26 +572,40 @@ export function SongWorkspace() {
             type="button"
             className="inline-flex size-10 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none disabled:opacity-30 [&_svg]:size-4"
             onMouseDown={(e) => e.preventDefault()}
-            onClick={() => dispatch({ type: "undo" })}
-            disabled={state.history.length === 0}
+            onClick={undo}
+            disabled={(isGame ? game : state).history.length === 0}
             aria-label="Deshacer"
             title="Deshacer (⌫)"
           >
             <Undo2 />
           </button>
-          <button
-            type="button"
-            className="inline-flex h-10 min-w-0 flex-1 items-center justify-between gap-3 rounded-full border border-foreground/15 pr-2 pl-4 text-sm font-medium transition-colors hover:border-foreground/30 hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none disabled:opacity-40 sm:min-w-44 sm:flex-none"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={tap}
-            disabled={!isReady || isDone || isEditingText}
-            aria-label={isDone || isEditingText ? tapLabel : `${tapLabel}: ${nextWord?.text ?? nextLine?.text ?? ""}`}
-          >
-            <span className="truncate">{tapLabel}</span>
-            <kbd className="rounded-md border border-foreground/15 px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground">
-              Enter
-            </kbd>
-          </button>
+          {isGame ? (
+            <button
+              type="button"
+              className={textButton}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => dispatchGame({ type: "clearFrom", time: getCurrentTime() })}
+              disabled={!game.notes.some((n) => n.time >= currentTime)}
+              title="Quita las notas desde este punto hasta el final (se puede deshacer)"
+            >
+              <Eraser />
+              Borrar desde aquí
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="inline-flex h-10 min-w-0 flex-1 items-center justify-between gap-3 rounded-full border border-foreground/15 pr-2 pl-4 text-sm font-medium transition-colors hover:border-foreground/30 hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none disabled:opacity-40 sm:min-w-44 sm:flex-none"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={tap}
+              disabled={!isReady || isDone || isEditingText}
+              aria-label={isDone || isEditingText ? tapLabel : `${tapLabel}: ${nextWord?.text ?? nextLine?.text ?? ""}`}
+            >
+              <span className="truncate">{tapLabel}</span>
+              <kbd className="rounded-md border border-foreground/15 px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground">
+                Enter
+              </kbd>
+            </button>
+          )}
         </div>
       </footer>
     </main>
